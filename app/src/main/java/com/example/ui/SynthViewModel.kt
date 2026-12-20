@@ -8,8 +8,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.ArpPattern
 import com.example.audio.AudioPadItem
+import com.example.audio.ChordInputMode
 import com.example.audio.DelayMode
 import com.example.audio.EffectsConfig
+import com.example.audio.InterfaceMode
 import com.example.audio.KeyboardZone
 import com.example.audio.MidiEngine
 import com.example.audio.MidiEventRecord
@@ -136,6 +138,21 @@ data class SynthUiState(
         PianoRollNote(6L, 43, 8, 4, 0.88f, 1)
     ),
     val isRhythmPlaying: Boolean = false,
+    val isRhythmPaused: Boolean = false,
+    val syncStart: Boolean = false,
+    val autoFill: Boolean = false,
+    val autoVariation: Boolean = false,
+    val autoAccompanimentOn: Boolean = false,
+    val chordInputMode: ChordInputMode = ChordInputMode.ONE_FINGER,
+    val lastChordRootMidi: Int = 48,
+    val lastChordIntervals: List<Int> = listOf(0, 4, 7),
+    val interfaceMode: InterfaceMode = InterfaceMode.PRO_SYNTH,
+    val visibleKeysTarget: Int = 0,
+    val showControlPanels: Boolean = true,
+    val keyboardVolume: Float = 1.0f,
+    val drumVolume: Float = 0.90f,
+    val bassVolume: Float = 0.85f,
+    val accompVolume: Float = 0.72f,
     val currentStep: Int = -1,
     val bpm: Int = 108,
     val timeSignature: String = "4/4",
@@ -248,6 +265,10 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
         audioEngine.start()
         audioEngine.updateEffects(_uiState.value.effects)
         audioEngine.updateSynthDesign(_uiState.value.synthDesign)
+        audioEngine.keyboardVolume = _uiState.value.keyboardVolume
+        audioEngine.drumVolume = _uiState.value.drumVolume
+        audioEngine.bassVolume = _uiState.value.bassVolume
+        audioEngine.accompVolume = _uiState.value.accompVolume
         refreshStorageStats()
         viewModelScope.launch {
             delay(350)
@@ -271,6 +292,61 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleImmersiveKeyboard() {
         _uiState.update { it.copy(immersiveKeyboard = !it.immersiveKeyboard) }
+    }
+
+    fun toggleControlPanels() {
+        _uiState.update { it.copy(showControlPanels = !it.showControlPanels) }
+    }
+
+    fun setVisibleKeysTarget(keys: Int) {
+        _uiState.update { it.copy(visibleKeysTarget = keys.coerceIn(0, 88)) }
+    }
+
+    fun setInterfaceMode(mode: InterfaceMode) {
+        _uiState.update {
+            when (mode) {
+                InterfaceMode.FULL_KEYBOARD -> it.copy(
+                    interfaceMode = mode,
+                    showControlPanels = false,
+                    immersiveKeyboard = false
+                )
+                InterfaceMode.PRO_SYNTH -> it.copy(
+                    interfaceMode = mode,
+                    showControlPanels = true,
+                    immersiveKeyboard = false
+                )
+                InterfaceMode.INDIAN_ARRANGER -> it.copy(
+                    interfaceMode = mode,
+                    showControlPanels = true,
+                    autoAccompanimentOn = true,
+                    immersiveKeyboard = false
+                )
+            }
+        }
+    }
+
+    fun setKeyboardVolume(v: Float) {
+        val c = v.coerceIn(0f, 1.2f)
+        audioEngine.keyboardVolume = c
+        _uiState.update { it.copy(keyboardVolume = c) }
+    }
+
+    fun setDrumVolume(v: Float) {
+        val c = v.coerceIn(0f, 1.2f)
+        audioEngine.drumVolume = c
+        _uiState.update { it.copy(drumVolume = c) }
+    }
+
+    fun setBassVolume(v: Float) {
+        val c = v.coerceIn(0f, 1.2f)
+        audioEngine.bassVolume = c
+        _uiState.update { it.copy(bassVolume = c) }
+    }
+
+    fun setAccompVolume(v: Float) {
+        val c = v.coerceIn(0f, 1.2f)
+        audioEngine.accompVolume = c
+        _uiState.update { it.copy(accompVolume = c) }
     }
 
     fun clearToast() {
@@ -611,16 +687,38 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
             evaluateLessonNote(target)
         }
 
+        // Sync Start: trigger rhythm automatically on first key press
+        if (st.syncStart && !st.isRhythmPlaying) {
+            startRhythm()
+        }
+
         _uiState.update {
             val merged = it.activeNotes + rawMidiNote
             recentPitchClasses.add(((target % 12) + 12) % 12)
             while (recentPitchClasses.size > 7) {
                 recentPitchClasses.iterator().let { iter -> iter.next(); iter.remove() }
             }
+            val updateChordRoot = it.autoAccompanimentOn && (
+                it.chordInputMode == ChordInputMode.ONE_FINGER || target < it.splitNote || merged.size >= 2
+                )
+            val newRoot = if (updateChordRoot) 36 + (((target % 12) + 12) % 12) else it.lastChordRootMidi
+            val pcs = merged.map { m -> ((m % 12) + 12) % 12 }.toSet()
+            val rootPc = newRoot % 12
+            val newIntervals = if (it.chordInputMode == ChordInputMode.FINGERED && pcs.size >= 2) {
+                when {
+                    ((rootPc + 3) % 12) in pcs -> listOf(0, 3, 7)
+                    ((rootPc + 10) % 12) in pcs -> listOf(0, 4, 7, 10)
+                    else -> listOf(0, 4, 7)
+                }
+            } else {
+                listOf(0, 4, 7)
+            }
             it.copy(
                 activeNotes = merged,
                 detectedChord = MusicTheory.detectChord(notesToPlay.toSet() + it.activeNotes),
-                detectedScales = MusicTheory.detectScaleCandidates(recentPitchClasses)
+                detectedScales = MusicTheory.detectScaleCandidates(recentPitchClasses),
+                lastChordRootMidi = newRoot,
+                lastChordIntervals = if (updateChordRoot) newIntervals else it.lastChordIntervals
             )
         }
     }
@@ -933,17 +1031,36 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
     fun setTimeSignature(sig: String) = _uiState.update { it.copy(timeSignature = sig) }
     fun toggleMetronome() = _uiState.update { it.copy(metronomeOn = !it.metronomeOn) }
 
+    fun pauseOrResumeRhythm() {
+        val st = _uiState.value
+        if (!st.isRhythmPlaying) return
+        _uiState.update { it.copy(isRhythmPaused = !it.isRhythmPaused) }
+    }
+
+    fun toggleSyncStart() = _uiState.update { it.copy(syncStart = !it.syncStart) }
+    fun toggleAutoFill() = _uiState.update { it.copy(autoFill = !it.autoFill) }
+    fun toggleAutoVariation() = _uiState.update { it.copy(autoVariation = !it.autoVariation) }
+    fun toggleAutoAccompaniment() = _uiState.update { it.copy(autoAccompanimentOn = !it.autoAccompanimentOn) }
+    fun setChordInputMode(mode: ChordInputMode) = _uiState.update { it.copy(chordInputMode = mode) }
+
     fun toggleRhythmPlayback() {
         if (_uiState.value.isRhythmPlaying) stopRhythm() else startRhythm()
     }
 
     fun startRhythm() {
         if (rhythmJob?.isActive == true) return
-        _uiState.update { it.copy(isRhythmPlaying = true, currentStep = 0) }
+        _uiState.update { it.copy(isRhythmPlaying = true, isRhythmPaused = false, currentStep = 0) }
         rhythmJob = viewModelScope.launch {
             var step = 0
+            var barCount = 0
+            val bassTone = SynthCatalog.findById("oth_bass")
+            val padTone = SynthCatalog.findById("syn_pad")
             while (isActive && _uiState.value.isRhythmPlaying) {
                 val st = _uiState.value
+                if (st.isRhythmPaused) {
+                    delay(60L)
+                    continue
+                }
                 val totalSteps = when (st.timeSignature) {
                     "3/4" -> 12
                     "6/8" -> 12
@@ -951,43 +1068,95 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
                     else -> 16
                 }
                 val sIdx = step % totalSteps
+                if (sIdx == 0 && step > 0) {
+                    barCount++
+                    if (st.autoVariation && barCount % 4 == 0) {
+                        val nextSec = when (st.songSection) {
+                            SongSection.MAIN_A -> SongSection.MAIN_B
+                            SongSection.MAIN_B -> SongSection.MAIN_C
+                            SongSection.MAIN_C -> SongSection.MAIN_D
+                            else -> SongSection.MAIN_A
+                        }
+                        _uiState.update { it.copy(songSection = nextSec) }
+                    }
+                }
+                val liveSt = _uiState.value
                 _uiState.update { it.copy(currentStep = sIdx) }
-                val anySolo = st.selectedRhythm.tracks.any { it.solo }
+                val anySolo = liveSt.selectedRhythm.tracks.any { it.solo }
+                val inAutoFill = liveSt.autoFill && (barCount % 4 == 3) && (sIdx >= totalSteps - 4)
 
-                st.selectedRhythm.tracks.forEachIndexed { tIdx, row ->
+                liveSt.selectedRhythm.tracks.forEachIndexed { tIdx, row ->
                     val audible = if (anySolo) row.solo else !row.muted
-                    val sectionHit = when (st.songSection) {
-                        SongSection.INTRO -> tIdx == 3 || sIdx == 0
-                        SongSection.BREAK -> sIdx == 0 || sIdx == 8
-                        SongSection.FILL -> (sIdx >= 12 && (tIdx == 1 || tIdx == 2)) || (sIdx < row.steps.size && row.steps[sIdx])
-                        SongSection.ENDING -> sIdx == 0
-                        SongSection.MAIN_A -> sIdx < row.steps.size && row.steps[sIdx]
+                    val baseOn = sIdx < row.steps.size && row.steps[sIdx]
+                    val sectionHit = if (inAutoFill) {
+                        (tIdx == 1 || tIdx == 2) || baseOn
+                    } else {
+                        when (liveSt.songSection) {
+                            SongSection.INTRO -> tIdx == 3 || sIdx == 0
+                            SongSection.BREAK -> sIdx == 0 || sIdx == totalSteps / 2
+                            SongSection.FILL -> (sIdx >= totalSteps - 4 && (tIdx == 1 || tIdx == 2)) || baseOn
+                            SongSection.ENDING -> sIdx == 0
+                            SongSection.MAIN_A -> baseOn
+                            SongSection.MAIN_B -> baseOn || (tIdx == 3 && sIdx % 2 == 1)
+                            SongSection.MAIN_C -> baseOn || (tIdx == 2 && (sIdx == 4 || sIdx == 12)) || (tIdx == 3 && sIdx % 2 == 0)
+                            SongSection.MAIN_D -> baseOn || (tIdx == 1 && sIdx >= totalSteps - 2) || (tIdx == 2 && sIdx % 4 == 2) || (tIdx == 3)
+                        }
                     }
                     if (audible && sectionHit) {
                         audioEngine.triggerDrum(row.soundType, volume = 0.85f, fxSend = 0.16f)
                     }
                 }
 
+                // Auto Bass & Chord Accompaniment (independent bass & accomp channel volumes)
+                if (liveSt.autoAccompanimentOn && liveSt.songSection != SongSection.BREAK) {
+                    val root = liveSt.lastChordRootMidi
+                    if (sIdx == 0 || sIdx == 6 || sIdx == 8 || sIdx == 12) {
+                        val bMidi = if (sIdx == 6 || sIdx == 12) (root + 7).coerceIn(28, 60) else root.coerceIn(28, 55)
+                        audioEngine.noteOn(bMidi, 0.82f, bassTone, gainMultiplier = liveSt.bassVolume, isKeyboardVoice = false)
+                        launch {
+                            delay(200)
+                            audioEngine.noteOff(bMidi, bassTone.id)
+                        }
+                    }
+                    val chordBeat = when (liveSt.songSection) {
+                        SongSection.MAIN_B, SongSection.MAIN_C, SongSection.MAIN_D -> (sIdx == 0 || sIdx == 4 || sIdx == 8 || sIdx == 12 || sIdx == 14)
+                        SongSection.ENDING -> sIdx == 0
+                        else -> (sIdx == 0 || sIdx == 8)
+                    }
+                    if (chordBeat && liveSt.accompVolume > 0.02f) {
+                        val chordBase = (root + 12).coerceIn(48, 72)
+                        val chordNotes = liveSt.lastChordIntervals.map { (chordBase + it).coerceIn(36, 84) }
+                        chordNotes.forEach { cn ->
+                            audioEngine.noteOn(cn, 0.52f, padTone, gainMultiplier = liveSt.accompVolume * 0.42f, isKeyboardVoice = false)
+                        }
+                        launch {
+                            delay(if (liveSt.songSection == SongSection.ENDING) 700L else 280L)
+                            chordNotes.forEach { cn -> audioEngine.noteOff(cn, padTone.id) }
+                        }
+                    }
+                }
+
                 // Play piano roll notes matching this step
-                st.pianoRollNotes.filter { it.startStep == sIdx }.forEach { pr ->
-                    val tone = if (pr.trackIndex == 1) SynthCatalog.findById("oth_bass") else st.primaryTone
-                    audioEngine.noteOn(pr.midi, pr.velocity * 0.72f, tone)
+                liveSt.pianoRollNotes.filter { it.startStep == sIdx }.forEach { pr ->
+                    val tone = if (pr.trackIndex == 1) bassTone else liveSt.primaryTone
+                    val gMul = if (pr.trackIndex == 1) liveSt.bassVolume else liveSt.accompVolume
+                    audioEngine.noteOn(pr.midi, pr.velocity * 0.72f, tone, gainMultiplier = gMul, isKeyboardVoice = false)
                     launch {
                         delay(160)
                         audioEngine.noteOff(pr.midi, tone.id)
                     }
                 }
 
-                if (st.metronomeOn && sIdx % 4 == 0) {
+                if (liveSt.metronomeOn && sIdx % 4 == 0) {
                     audioEngine.triggerMetronome(accent = sIdx == 0)
                 }
 
-                val baseStepMs = (60_000f / (st.bpm.coerceIn(40, 220) * 4f))
-                val swingFactor = st.swingPct / 100f * 0.45f
+                val baseStepMs = (60_000f / (liveSt.bpm.coerceIn(40, 220) * 4f))
+                val swingFactor = liveSt.swingPct / 100f * 0.45f
                 val stepMs = (if (sIdx % 2 == 0) baseStepMs * (1f + swingFactor) else baseStepMs * (1f - swingFactor))
                     .toLong().coerceAtLeast(45L)
                 delay(stepMs)
-                step = (step + 1) % totalSteps
+                step++
             }
         }
     }
@@ -995,7 +1164,7 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
     fun stopRhythm() {
         rhythmJob?.cancel()
         rhythmJob = null
-        _uiState.update { it.copy(isRhythmPlaying = false, currentStep = -1) }
+        _uiState.update { it.copy(isRhythmPlaying = false, isRhythmPaused = false, currentStep = -1) }
     }
 
     // --- PIANO ACADEMY PEDAGOGY ---

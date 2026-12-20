@@ -105,6 +105,12 @@ fun InstrumentsScreen(
                     fontSize = 10.sp,
                     color = chassis.lcdText
                 )
+                Text(
+                    "XPS-INSPIRED + INDIAN LIVE COLLECTION (ORIGINAL DSP)",
+                    fontFamily = ShareTechMonoFontFamily,
+                    fontSize = 8.sp,
+                    color = SilkScreenDim
+                )
             }
             Text(
                 "${filtered.size} TONES",

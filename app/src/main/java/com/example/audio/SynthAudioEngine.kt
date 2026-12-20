@@ -58,6 +58,10 @@ class SynthAudioEngine(
     @Volatile var bufferFrames: Int = initialBufferFrames
         private set
     @Volatile var maxPolyphony: Int = 24
+    @Volatile var keyboardVolume: Float = 1.0f
+    @Volatile var drumVolume: Float = 0.90f
+    @Volatile var bassVolume: Float = 0.85f
+    @Volatile var accompVolume: Float = 0.72f
 
     @Volatile private var effects = EffectsConfig()
     @Volatile private var synthDesign = SynthDesignConfig()
@@ -142,6 +146,7 @@ class SynthAudioEngine(
         var isReleased = false
         var rrDetune = 1f
         var grainPhase = 0f
+        var isKeyboardVoice = true
     }
 
     private class PercVoice {
@@ -390,7 +395,13 @@ class SynthAudioEngine(
         }
     }
 
-    fun noteOn(midiNote: Int, velocity: Float, tone: SynthTone, gainMultiplier: Float = 1.0f) {
+    fun noteOn(
+        midiNote: Int,
+        velocity: Float,
+        tone: SynthTone,
+        gainMultiplier: Float = 1.0f,
+        isKeyboardVoice: Boolean = true
+    ) {
         val vel = velocity.coerceIn(0.08f, 1f)
         val sd = synthDesign
         voiceLock.withLock {
@@ -432,7 +443,8 @@ class SynthAudioEngine(
                 grainPhase = 0f
                 rrDetune = rrFactor
                 samplePos = 0.0
-                isCustomSample = useCustomSample && customSampleData != null
+                isCustomSample = useCustomSample && customSampleData != null && isKeyboardVoice
+                this.isKeyboardVoice = isKeyboardVoice
                 noteGain = (0.38f + vel * 0.62f) * gainMultiplier
                 toneDecayRate = (1.35f - ((midiNote - 24).toFloat() / 72f) * 0.75f).coerceIn(0.55f, 1.85f)
             }
@@ -531,6 +543,13 @@ class SynthAudioEngine(
             PadSoundType.CRASH_CYM -> (sr * 1.15f).toInt()
             PadSoundType.CHORD_HIT_MAJ -> (sr * 0.65f).toInt()
             PadSoundType.TANPURA_LOOP -> (sr * 2.4f).toInt()
+            PadSoundType.DHAMSA -> (sr * 0.68f).toInt()
+            PadSoundType.MADOL -> (sr * 0.34f).toInt()
+            PadSoundType.DHAK -> (sr * 0.48f).toInt()
+            PadSoundType.DHOLAK_BASS -> (sr * 0.42f).toInt()
+            PadSoundType.DHOLAK_TREB -> (sr * 0.24f).toInt()
+            PadSoundType.MANJIRA -> (sr * 0.38f).toInt()
+            PadSoundType.CHENDA -> (sr * 0.36f).toInt()
         }
     }
 
@@ -887,7 +906,8 @@ class SynthAudioEngine(
                     val effPan = (v.pan + panMod).coerceIn(-0.9f, 0.9f)
 
                     val micColor = (sd.micCloseMix * 0.7f + sd.micRoomMix * 0.3f).coerceIn(0.4f, 1.2f)
-                    val outSample = (v.lpState + damper) * v.env * v.noteGain * 0.34f * ampMod * micColor
+                    val chGain = if (v.isKeyboardVoice) keyboardVolume.coerceIn(0f, 1.3f) else 1.0f
+                    val outSample = (v.lpState + damper) * v.env * v.noteGain * 0.34f * ampMod * micColor * chGain
 
                     sumL += outSample * (1f - effPan * 0.5f * width)
                     sumR += outSample * (1f + effPan * 0.5f * width)
@@ -895,12 +915,14 @@ class SynthAudioEngine(
                 }
 
                 // Percussion / Pads
+                val dVol = drumVolume.coerceIn(0f, 1.3f)
                 for (pv in percVoices) {
                     if (!pv.active) continue
                     val pSig = synthesizePercSample(pv, invSr)
-                    sumL += pSig * pv.volume * 0.52f
-                    sumR += pSig * pv.volume * 0.52f
-                    fxSendSum += pSig * pv.volume * pv.fxSend
+                    val pg = pv.volume * dVol
+                    sumL += pSig * pg * 0.52f
+                    sumR += pSig * pg * 0.52f
+                    fxSendSum += pSig * pg * pv.fxSend
                     pv.ageSamples++
                     if (pv.ageSamples >= pv.durationSamples) pv.active = false
                 }
@@ -1139,9 +1161,10 @@ class SynthAudioEngine(
                 if (!pv.active) continue
                 activeVoices++
                 val b = when (pv.soundType) {
-                    PadSoundType.KICK_808, PadSoundType.KICK_STAGE, PadSoundType.DHOL_BASS -> 1
-                    PadSoundType.SNARE_CRISPY, PadSoundType.TABLA_DHA -> 8
-                    PadSoundType.HIHAT_CLOSED, PadSoundType.HIHAT_OPEN, PadSoundType.SHAKER -> 20
+                    PadSoundType.KICK_808, PadSoundType.KICK_STAGE, PadSoundType.DHOL_BASS, PadSoundType.DHAMSA, PadSoundType.DHOLAK_BASS -> 1
+                    PadSoundType.SNARE_CRISPY, PadSoundType.TABLA_DHA, PadSoundType.MADOL, PadSoundType.DHAK, PadSoundType.CHENDA -> 8
+                    PadSoundType.HIHAT_CLOSED, PadSoundType.HIHAT_OPEN, PadSoundType.SHAKER, PadSoundType.MANJIRA -> 20
+                    PadSoundType.DHOLAK_TREB -> 15
                     else -> 13
                 }
                 spectrumWork[b] += pv.volume * 0.85f
@@ -1283,6 +1306,28 @@ class SynthAudioEngine(
                 sin(TWO_PI * p1) * 0.42f + sin(TWO_PI * p2 * 2f) * 0.26f + sin(TWO_PI * p3 * 3f) * 0.20f + sin(TWO_PI * p4 * 1.004f) * 0.26f + nextNoise() * 0.05f
             SynthArchitecture.TABLA_PERC, SynthArchitecture.DRUM_KIT ->
                 sin(TWO_PI * p1 * (1f + v.clickEnv * (if (t.id == "ind_dhol") 1.8f else 0.9f))) * 0.72f + nextNoise() * v.clickEnv * 0.55f
+            SynthArchitecture.BANJO_PLUCK -> {
+                val twang = tanh((sin(TWO_PI * p1) + sin(TWO_PI * p1 * 2.01f) * 0.85f + sin(TWO_PI * p1 * 3.02f) * 0.65f + (p2 * 2f - 1f) * 0.4f) * (1.2f + v.clickEnv * 1.4f))
+                twang * 0.65f + sin(TWO_PI * p1 * 4f) * v.clickEnv * 0.30f * t.brightness + nextNoise() * v.clickEnv * 0.32f
+            }
+            SynthArchitecture.ACCORDION -> {
+                val reed1 = (p1 * 2f - 1f) * 0.36f + (if (p1 < 0.46f) 0.55f else -0.55f) * 0.30f
+                val reed2 = (p2 * 2f - 1f) * 0.34f + sin(TWO_PI * p3 * 2f) * 0.20f * t.brightness
+                (reed1 + reed2) * 0.62f + nextNoise() * t.noiseAmt * 0.08f
+            }
+            SynthArchitecture.BELL_CHIME -> {
+                val mod = sin(TWO_PI * p1 * 3.5f) * (1.4f * v.env + 0.35f) * t.fmIndex
+                sin(TWO_PI * p1 + mod) * 0.55f + sin(TWO_PI * p2 * 2.0f) * 0.28f * v.env + sin(TWO_PI * p3 * 5.02f) * 0.16f * v.clickEnv
+            }
+            SynthArchitecture.ORCH_HIT -> {
+                val stack = ((p1 * 2f - 1f) + (p2 * 2f - 1f) + sin(TWO_PI * p3 * 1.498f) * 0.7f + (p4 * 2f - 1f) * 0.6f) * 0.32f
+                tanh(stack * (1.3f + v.clickEnv * 1.2f)) * 0.85f + nextNoise() * v.clickEnv * 0.22f
+            }
+            SynthArchitecture.CLAVINET -> {
+                val pulse = if (p1 < 0.22f) 0.9f else -0.35f
+                val bite = (p2 * 2f - 1f) * 0.45f * t.brightness + sin(TWO_PI * p1 * 3f) * 0.28f
+                tanh((pulse + bite) * (1.1f + vel * 0.8f)) * 0.55f + nextNoise() * v.clickEnv * 0.24f
+            }
         }
     }
 
@@ -1310,6 +1355,13 @@ class SynthAudioEngine(
             PadSoundType.SHAKER -> { (white - pv.prevNoise * 0.82f).also { pv.prevNoise = white } * sin(progress * PI.toFloat()) * 0.34f }
             PadSoundType.CHORD_HIT_MAJ -> { pv.phase += 261.63f * pv.pitchRatio * invSr; pv.phase2 += 329.63f * pv.pitchRatio * invSr; val p3 = (pv.phase * 1.498f) % 1f; (((pv.phase % 1f) * 2f - 1f) + ((pv.phase2 % 1f) * 2f - 1f) + (p3 * 2f - 1f)) * 0.28f * envSlow }
             PadSoundType.TANPURA_LOOP -> { pv.phase += 130.81f * pv.pitchRatio * invSr; pv.phase2 += 196.0f * pv.pitchRatio * invSr; (sin(TWO_PI * pv.phase) * 0.35f + sin(TWO_PI * pv.phase2) * 0.28f + sin(TWO_PI * pv.phase * 2f) * 0.22f) * sin(progress * PI.toFloat()).pow(0.4f) * 0.55f }
+            PadSoundType.DHAMSA -> { pv.phase += (56f + 78f * exp(-tSec * 18f)) * pv.pitchRatio * invSr; pv.phase2 += 118f * pv.pitchRatio * invSr; tanh(sin(TWO_PI * pv.phase) * 1.55f + sin(TWO_PI * pv.phase2) * 0.35f * envMed + white * exp(-tSec * 60f) * 0.22f) * exp(-tSec * 4.2f) * 1.05f }
+            PadSoundType.MADOL -> { val f = (165f + 125f * exp(-tSec * 30f)) * pv.pitchRatio; pv.phase += f * invSr; pv.phase2 += f * 1.52f * invSr; (sin(TWO_PI * pv.phase) * 0.70f + sin(TWO_PI * pv.phase2) * 0.28f + white * exp(-tSec * 70f) * 0.28f) * exp(-tSec * 9.5f) * 0.92f }
+            PadSoundType.DHAK -> { val f = (118f + 165f * exp(-tSec * 28f)) * pv.pitchRatio; pv.phase += f * invSr; pv.phase2 += 280f * pv.pitchRatio * invSr; tanh(sin(TWO_PI * pv.phase) * 1.35f + sin(TWO_PI * pv.phase2) * 0.32f * envFast + white * exp(-tSec * 45f) * 0.36f) * exp(-tSec * 6.8f) * 0.98f }
+            PadSoundType.DHOLAK_BASS -> { val bf = (94f + 68f * sin(min(progress * 2.8f, 1f) * PI.toFloat())) * pv.pitchRatio; pv.phase += bf * invSr; tanh(sin(TWO_PI * pv.phase) * 1.3f) * exp(-tSec * 7.2f) * 0.94f }
+            PadSoundType.DHOLAK_TREB -> { val tf = (325f + 145f * exp(-tSec * 42f)) * pv.pitchRatio; pv.phase += tf * invSr; pv.phase2 += tf * 1.92f * invSr; (sin(TWO_PI * pv.phase) * 0.60f + sin(TWO_PI * pv.phase2) * 0.26f + white * exp(-tSec * 65f) * 0.35f) * exp(-tSec * 14f) * 0.85f }
+            PadSoundType.MANJIRA -> { pv.phase += 4220f * pv.pitchRatio * invSr; pv.phase2 += 6710f * pv.pitchRatio * invSr; val ring = sin(TWO_PI * pv.phase) * 0.45f + sin(TWO_PI * pv.phase2) * 0.35f; (ring + (white - pv.prevNoise * 0.85f).also { pv.prevNoise = white } * 0.25f) * exp(-tSec * 7.8f) * 0.62f }
+            PadSoundType.CHENDA -> { val f = (145f + 190f * exp(-tSec * 36f)) * pv.pitchRatio; pv.phase += f * invSr; tanh(sin(TWO_PI * pv.phase) * 1.4f + white * exp(-tSec * 38f) * 0.52f) * exp(-tSec * 10.5f) * 0.96f }
         }
     }
 

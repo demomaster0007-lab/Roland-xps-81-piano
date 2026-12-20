@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Fullscreen
@@ -28,6 +30,8 @@ import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.ArpPattern
+import com.example.audio.InterfaceMode
 import com.example.audio.KeyboardLayout
 import com.example.audio.MusicTheory
 import com.example.audio.PlayMode
@@ -101,7 +106,7 @@ fun KeyboardScreen(
 
         SynthChassisBox(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
-                if (!state.immersiveKeyboard) {
+                if (!state.immersiveKeyboard && state.showControlPanels) {
                     // --- HARDWARE CONTROL DECK ---
                     if (isWide) {
                         // LANDSCAPE PRO CONSOLE (Authentic red stage synth deck)
@@ -387,38 +392,102 @@ fun KeyboardScreen(
                     }
                 }
 
-                // --- KEYBOARD TOOLBAR STRIP (Octave, Transpose, Size, Mini-Map, Quick Pads) ---
+                // --- INTERFACE MODE & VISIBLE KEYS STRIP ---
+                if (!state.immersiveKeyboard) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(Color(0xFF1A0F11))
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        InterfaceMode.entries.forEach { mode ->
+                            HardwareLedButton(
+                                label = mode.label.uppercase(),
+                                active = state.interfaceMode == mode,
+                                onClick = { viewModel.setInterfaceMode(mode) },
+                                ledColor = LedAmberOn,
+                                modifier = Modifier.width(86.dp)
+                            )
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        listOf(0, 12, 24, 36, 49, 61, 76, 88).forEach { vk ->
+                            val label = if (vk == 0) "AUTO" else "${vk}V"
+                            HardwareLedButton(
+                                label = label,
+                                active = state.visibleKeysTarget == vk,
+                                onClick = {
+                                    if (vk >= 49) {
+                                        val layout = when (vk) {
+                                            49 -> KeyboardLayout.KEYS_49
+                                            61 -> KeyboardLayout.KEYS_61
+                                            76 -> KeyboardLayout.KEYS_76
+                                            88 -> KeyboardLayout.KEYS_88
+                                            else -> state.settings.keyboardLayout
+                                        }
+                                        viewModel.updateSettings { it.copy(keyboardLayout = layout) }
+                                    }
+                                    viewModel.setVisibleKeysTarget(vk)
+                                },
+                                ledColor = LedCyanOn,
+                                modifier = Modifier.width(50.dp)
+                            )
+                        }
+                    }
+                }
+
+                // --- KEYBOARD TOOLBAR STRIP (Octave, Scroll L/R, Mini-Map, Hide/Show Panels) ---
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(Color(0xFF140D0E))
-                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     if (state.immersiveKeyboard) {
                         IconButton(onClick = viewModel::toggleImmersiveKeyboard) {
                             Icon(Icons.Default.FullscreenExit, contentDescription = "Exit full screen", tint = SilkScreenWhite)
                         }
+                    } else {
+                        IconButton(
+                            onClick = viewModel::toggleControlPanels,
+                            modifier = Modifier.testTag("toggle_panels_btn")
+                        ) {
+                            Icon(
+                                imageVector = if (state.showControlPanels) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = if (state.showControlPanels) "Hide control panels" else "Show control panels",
+                                tint = SilkScreenWhite
+                            )
+                        }
                     }
                     // Octave Down / Up
                     IconButton(onClick = {
                         viewModel.shiftOctave(-1)
-                        scrollRequestMidi = (scrollRequestMidi - 12).coerceIn(28, 84)
+                        scrollRequestMidi = (scrollRequestMidi - 12).coerceIn(21, 96)
                     }) {
                         Icon(Icons.Default.Remove, contentDescription = "Octave down", tint = SilkScreenWhite)
                     }
                     Text(
-                        text = "OCT ${if (state.octaveShift >= 0) "+" else ""}${state.octaveShift}",
+                        text = "O${if (state.octaveShift >= 0) "+" else ""}${state.octaveShift}",
                         fontFamily = ShareTechMonoFontFamily,
                         fontSize = 11.sp,
                         color = chassis.lcdText
                     )
                     IconButton(onClick = {
                         viewModel.shiftOctave(1)
-                        scrollRequestMidi = (scrollRequestMidi + 12).coerceIn(28, 84)
+                        scrollRequestMidi = (scrollRequestMidi + 12).coerceIn(21, 96)
                     }) {
                         Icon(Icons.Default.Add, contentDescription = "Octave up", tint = SilkScreenWhite)
+                    }
+
+                    // Horizontal Scroll Left button
+                    IconButton(onClick = {
+                        scrollRequestMidi = (scrollRequestMidi - 7).coerceIn(state.settings.keyboardLayout.startMidi, state.settings.keyboardLayout.startMidi + state.settings.keyboardLayout.keyCount - 1)
+                    }) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Scroll keyboard left", tint = LedAmberOn)
                     }
 
                     // Mini-Map Keybed Scroller
@@ -428,6 +497,13 @@ fun KeyboardScreen(
                         onSelectCenterMidi = { scrollRequestMidi = it },
                         modifier = Modifier.weight(1f)
                     )
+
+                    // Horizontal Scroll Right button
+                    IconButton(onClick = {
+                        scrollRequestMidi = (scrollRequestMidi + 7).coerceIn(state.settings.keyboardLayout.startMidi, state.settings.keyboardLayout.startMidi + state.settings.keyboardLayout.keyCount - 1)
+                    }) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Scroll keyboard right", tint = LedAmberOn)
+                    }
 
                     // Quick key size cycle & layout badge
                     Box(
@@ -451,6 +527,7 @@ fun KeyboardScreen(
 
                     IconButton(onClick = {
                         val nextScale = if (state.keyWidthScale < 1.15f) 1.25f else if (state.keyWidthScale < 1.4f) 1.45f else 0.85f
+                        viewModel.setVisibleKeysTarget(0)
                         viewModel.setKeyWidthScale(nextScale)
                     }) {
                         Icon(Icons.Default.GridView, contentDescription = "Adjust key size", tint = SilkScreenDim)
@@ -465,8 +542,8 @@ fun KeyboardScreen(
                     }
                 }
 
-                // Quick pads strip in landscape or immersive mode
-                if (isWide && !state.immersiveKeyboard) {
+                // Quick pads strip in landscape or Arranger mode
+                if (isWide && !state.immersiveKeyboard && state.showControlPanels) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -514,6 +591,7 @@ fun KeyboardScreen(
                     scaleRootPc = state.scaleRootPc,
                     guideNotes = state.highlightedGuideNotes,
                     keyWidthScale = state.keyWidthScale,
+                    visibleKeysTarget = state.visibleKeysTarget,
                     showLabels = state.settings.showKeyLabels,
                     hapticEnabled = state.settings.hapticFeedback,
                     scrollRequestKey = scrollRequestMidi,
@@ -521,7 +599,7 @@ fun KeyboardScreen(
                     onNoteUp = { midi -> viewModel.onKeyReleased(midi) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(if (state.immersiveKeyboard) 1f else if (isWide) 0.54f else 0.44f)
+                        .weight(if (state.immersiveKeyboard || !state.showControlPanels) 1f else if (isWide) 0.54f else 0.44f)
                 )
             }
         }

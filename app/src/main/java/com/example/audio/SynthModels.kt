@@ -1,13 +1,17 @@
 package com.example.audio
 
 enum class ToneCategory(val label: String, val shortLabel: String) {
-    PIANO("Piano", "PNO"),
+    PIANO("Piano & Keys", "PNO"),
     E_PIANO("Electric Piano", "E.PNO"),
-    ORGAN("Organ", "ORG"),
+    INDIAN_LIVE("Indian Live", "I.LIVE"),
+    INDIAN("Indian Classical", "IND"),
+    ORGAN("Organ & Accordion", "ORG"),
     STRINGS("Strings", "STR"),
-    SYNTH("Synthesizer", "SYN"),
-    INDIAN("Indian Instruments", "IND"),
-    OTHER("Guitar / Winds / Drums", "OTH")
+    BRASS_WIND("Brass & Wind", "BRASS"),
+    SYNTH("Synth & Lead", "SYN"),
+    GUITAR_PLUCK("Guitar & Pluck", "GTR"),
+    CHOIR_FX("Choir & FX", "CHOIR"),
+    OTHER("Drums & World", "OTH")
 }
 
 enum class SynthArchitecture {
@@ -28,7 +32,12 @@ enum class SynthArchitecture {
     GUITAR_PLUCK,
     BRASS_SECTION,
     CHOIR_FORMANT,
-    DRUM_KIT
+    DRUM_KIT,
+    BANJO_PLUCK,
+    ACCORDION,
+    BELL_CHIME,
+    ORCH_HIT,
+    CLAVINET
 }
 
 // Section 22: Advanced Synth Engines
@@ -84,9 +93,23 @@ enum class PerformanceSceneMode(val label: String, val description: String) {
 enum class SongSection(val label: String) {
     INTRO("INTRO"),
     MAIN_A("MAIN A"),
+    MAIN_B("MAIN B"),
+    MAIN_C("MAIN C"),
+    MAIN_D("MAIN D"),
     FILL("FILL"),
     BREAK("BREAK"),
     ENDING("ENDING")
+}
+
+enum class InterfaceMode(val label: String) {
+    FULL_KEYBOARD("Full Keys"),
+    PRO_SYNTH("Pro Synth"),
+    INDIAN_ARRANGER("Arranger")
+}
+
+enum class ChordInputMode(val label: String) {
+    ONE_FINGER("1-Finger"),
+    FINGERED("Fingered")
 }
 
 enum class ReverbType(val label: String) {
@@ -260,7 +283,14 @@ enum class PadSoundType(val label: String, val baseFreq: Float, val isPercussion
     CRASH_CYM("Crash Cymbal", 6200f, true),
     SHAKER("Shaker", 9600f, true),
     CHORD_HIT_MAJ("Synth Hit Maj", 261.63f, false),
-    TANPURA_LOOP("Tanpura Drone", 130.81f, false)
+    TANPURA_LOOP("Tanpura Drone", 130.81f, false),
+    DHAMSA("Purulia Dhamsa", 62f, true),
+    MADOL("Purulia Madol", 172f, true),
+    DHAK("Bengali Dhak", 125f, true),
+    DHOLAK_BASS("Dholak Bass", 96f, true),
+    DHOLAK_TREB("Dholak Treble", 330f, true),
+    MANJIRA("Manjira", 6800f, true),
+    CHENDA("Kerala Chenda", 150f, true)
 }
 
 data class AudioPadItem(
@@ -434,6 +464,85 @@ object SynthCatalog {
         p("oth_brass", "Brass Ensemble", ToneCategory.OTHER, SynthArchitecture.BRASS_SECTION, 0.84f, 0.26f, 0.68f, 1f, 0.045f, 0.28f, 0.86f, 0.34f, 5.0f, 0.08f, 0.07f)
         p("oth_perc", "World Percussion", ToneCategory.OTHER, SynthArchitecture.TABLA_PERC, 0.72f, 0.08f, 0.58f, 1f, 0.002f, 0.40f, 0.02f, 0.18f, 4.0f, 0f, 0.28f)
         p("oth_drums", "Studio Drum Kit", ToneCategory.OTHER, SynthArchitecture.DRUM_KIT, 0.80f, 0.04f, 0.72f, 1f, 0.001f, 0.38f, 0.01f, 0.16f, 4.0f, 0f, 0.32f)
+
+        // === XPS-INSPIRED STAGE EXPANSION ===
+        // Piano & Keyboard Layers
+        p("xps_pno_cine", "Cinematic Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.70f, 0.09f, 0.28f, 2f, 0.006f, 1.85f, 0.32f, 0.72f, 4.5f, 0f, 0.12f)
+        p("xps_pno_90s", "90s Stage Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.86f, 0.08f, 0.40f, 2f, 0.003f, 1.25f, 0.20f, 0.36f, 4.5f, 0f, 0.15f)
+        p("xps_clav", "Funk Clavinet", ToneCategory.E_PIANO, SynthArchitecture.CLAVINET, 0.90f, 0.04f, 0.56f, 3f, 0.002f, 0.48f, 0.18f, 0.14f, 4.0f, 0f, 0.12f)
+        p("xps_pno_str", "Piano + Strings", ToneCategory.PIANO, SynthArchitecture.ENSEMBLE_STRINGS, 0.72f, 0.20f, 0.36f, 1f, 0.025f, 1.35f, 0.72f, 0.82f, 4.8f, 0.08f, 0.08f, fav = true)
+        p("xps_pno_choir", "Piano + Choir", ToneCategory.PIANO, SynthArchitecture.CHOIR_FORMANT, 0.68f, 0.22f, 0.32f, 1f, 0.045f, 1.40f, 0.76f, 0.90f, 4.6f, 0.10f, 0.06f)
+        p("xps_pno_pad", "Piano + Pads", ToneCategory.PIANO, SynthArchitecture.PAD_ATMOSPHERE, 0.60f, 0.26f, 0.26f, 1f, 0.038f, 1.50f, 0.78f, 1.10f, 4.2f, 0.12f, 0.05f)
+
+        // Indian Live Stage Tones
+        p("il_banjo", "Indian Banjo", ToneCategory.INDIAN_LIVE, SynthArchitecture.BANJO_PLUCK, 0.92f, 0.12f, 0.70f, 2f, 0.002f, 0.82f, 0.06f, 0.24f, 5.2f, 0.08f, 0.22f, fav = true)
+        p("il_benju", "Stage Benju", ToneCategory.INDIAN_LIVE, SynthArchitecture.BANJO_PLUCK, 0.96f, 0.16f, 0.78f, 2f, 0.002f, 0.94f, 0.08f, 0.28f, 5.8f, 0.12f, 0.24f, fav = true)
+        p("il_harmonium", "Live Harmonium", ToneCategory.INDIAN_LIVE, SynthArchitecture.HARMONIUM, 0.74f, 0.18f, 0.62f, 1f, 0.025f, 0.18f, 0.94f, 0.28f, 5.2f, 0.08f, 0.08f, fav = true)
+        p("il_tutti", "Indian Tutti", ToneCategory.INDIAN_LIVE, SynthArchitecture.BRASS_SECTION, 0.88f, 0.26f, 0.72f, 1f, 0.015f, 0.35f, 0.86f, 0.32f, 5.4f, 0.10f, 0.10f)
+        p("il_lead", "Indian Lead", ToneCategory.INDIAN_LIVE, SynthArchitecture.REED_SHEHNAI, 0.90f, 0.12f, 0.74f, 1f, 0.018f, 0.22f, 0.88f, 0.24f, 6.2f, 0.22f, 0.08f)
+        p("il_pluck", "Indian Pluck", ToneCategory.INDIAN_LIVE, SynthArchitecture.SANTOOR, 0.88f, 0.18f, 0.58f, 3f, 0.002f, 0.76f, 0.06f, 0.34f, 4.5f, 0.06f, 0.14f)
+        p("il_vibes", "Indian Vibes", ToneCategory.INDIAN_LIVE, SynthArchitecture.BELL_CHIME, 0.82f, 0.10f, 0.48f, 3f, 0.004f, 1.35f, 0.12f, 0.68f, 5.0f, 0.16f, 0.04f)
+        p("il_sarangi", "Solo Sarangi", ToneCategory.INDIAN_LIVE, SynthArchitecture.ENSEMBLE_STRINGS, 0.72f, 0.10f, 0.44f, 1f, 0.065f, 0.25f, 0.88f, 0.34f, 6.0f, 0.28f, 0.12f)
+        p("il_sarod", "Classical Sarod", ToneCategory.INDIAN_LIVE, SynthArchitecture.PLUCKED_SITAR, 0.82f, 0.14f, 0.68f, 1f, 0.003f, 1.15f, 0.10f, 0.44f, 4.6f, 0.12f, 0.18f)
+        p("il_esraj", "Bengali Esraj", ToneCategory.INDIAN_LIVE, SynthArchitecture.ENSEMBLE_STRINGS, 0.64f, 0.12f, 0.38f, 1f, 0.095f, 0.30f, 0.86f, 0.48f, 5.4f, 0.24f, 0.10f)
+        p("il_swarmandal", "Swarmandal", ToneCategory.INDIAN_LIVE, SynthArchitecture.SANTOOR, 0.90f, 0.26f, 0.60f, 3f, 0.002f, 1.65f, 0.12f, 0.95f, 4.2f, 0.06f, 0.10f)
+        p("il_tumbi", "Punjabi Tumbi", ToneCategory.INDIAN_LIVE, SynthArchitecture.BANJO_PLUCK, 0.94f, 0.08f, 0.64f, 2f, 0.002f, 0.56f, 0.04f, 0.18f, 4.5f, 0.04f, 0.20f)
+        p("il_dotara", "Baul Dotara", ToneCategory.INDIAN_LIVE, SynthArchitecture.GUITAR_PLUCK, 0.84f, 0.12f, 0.52f, 2f, 0.003f, 0.88f, 0.06f, 0.28f, 4.4f, 0.06f, 0.16f)
+        p("il_ektara", "Folk Ektara", ToneCategory.INDIAN_LIVE, SynthArchitecture.PLUCKED_SITAR, 0.78f, 0.06f, 0.56f, 1f, 0.004f, 1.05f, 0.12f, 0.42f, 3.8f, 0.10f, 0.14f)
+        p("il_veena", "Saraswati Veena", ToneCategory.INDIAN_LIVE, SynthArchitecture.PLUCKED_SITAR, 0.84f, 0.16f, 0.74f, 1f, 0.004f, 1.48f, 0.14f, 0.64f, 4.4f, 0.16f, 0.14f)
+
+        // Expanded Strings
+        p("str_grand", "Grand Strings", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.72f, 0.28f, 0.44f, 1f, 0.22f, 0.35f, 0.92f, 0.82f, 5.2f, 0.14f, 0.05f)
+        p("str_heavy", "Heavy Strings", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.82f, 0.34f, 0.58f, 1f, 0.14f, 0.32f, 0.94f, 0.72f, 5.0f, 0.16f, 0.06f)
+        p("str_90s", "90s Strings", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.76f, 0.30f, 0.48f, 1f, 0.18f, 0.34f, 0.90f, 0.76f, 5.6f, 0.18f, 0.05f)
+        p("str_group", "Group Violins", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.78f, 0.26f, 0.46f, 1f, 0.12f, 0.28f, 0.88f, 0.54f, 5.8f, 0.20f, 0.07f)
+        p("str_choir", "Strings + Choir", ToneCategory.STRINGS, SynthArchitecture.CHOIR_FORMANT, 0.68f, 0.32f, 0.36f, 1f, 0.28f, 0.42f, 0.92f, 0.98f, 4.8f, 0.14f, 0.05f)
+        p("str_flute", "Strings + Flute", ToneCategory.STRINGS, SynthArchitecture.BREATH_FLUTE, 0.62f, 0.22f, 0.30f, 1f, 0.14f, 0.30f, 0.88f, 0.64f, 5.0f, 0.18f, 0.14f)
+        p("str_slow", "Slow Strings", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.58f, 0.28f, 0.36f, 1f, 0.58f, 0.48f, 0.92f, 1.32f, 4.6f, 0.14f, 0.04f)
+
+        // Brass & Wind
+        p("bw_livetpt", "Live Trumpet", ToneCategory.BRASS_WIND, SynthArchitecture.BRASS_SECTION, 0.88f, 0.08f, 0.64f, 1f, 0.022f, 0.20f, 0.88f, 0.22f, 5.8f, 0.14f, 0.09f)
+        p("bw_synthtpt", "Synth Trumpet", ToneCategory.BRASS_WIND, SynthArchitecture.ANALOG_SYNTH, 0.86f, 0.16f, 0.68f, 1f, 0.018f, 0.24f, 0.84f, 0.24f, 5.5f, 0.10f, 0.04f)
+        p("bw_heavybrs", "Heavy Brass", ToneCategory.BRASS_WIND, SynthArchitecture.BRASS_SECTION, 0.90f, 0.30f, 0.78f, 1f, 0.032f, 0.24f, 0.90f, 0.32f, 5.0f, 0.08f, 0.08f)
+        p("bw_orchbrs", "Orchestra Brass", ToneCategory.BRASS_WIND, SynthArchitecture.BRASS_SECTION, 0.80f, 0.26f, 0.66f, 1f, 0.055f, 0.28f, 0.88f, 0.42f, 4.8f, 0.08f, 0.07f)
+        p("bw_bandbrs", "Band Brass", ToneCategory.BRASS_WIND, SynthArchitecture.BRASS_SECTION, 0.86f, 0.22f, 0.70f, 1f, 0.020f, 0.22f, 0.86f, 0.26f, 5.4f, 0.10f, 0.08f)
+        p("bw_altosax", "Alto Saxophone", ToneCategory.BRASS_WIND, SynthArchitecture.REED_SHEHNAI, 0.76f, 0.06f, 0.56f, 1f, 0.036f, 0.24f, 0.84f, 0.22f, 5.8f, 0.22f, 0.14f)
+        p("bw_oboe", "Solo Oboe", ToneCategory.BRASS_WIND, SynthArchitecture.REED_SHEHNAI, 0.70f, 0.04f, 0.52f, 2f, 0.042f, 0.24f, 0.86f, 0.24f, 5.4f, 0.16f, 0.10f)
+        p("bw_piccolo", "Bright Piccolo", ToneCategory.BRASS_WIND, SynthArchitecture.BREATH_FLUTE, 0.78f, 0.04f, 0.24f, 1f, 0.038f, 0.18f, 0.86f, 0.20f, 5.8f, 0.18f, 0.18f)
+        p("bw_panflute", "Pan Flute", ToneCategory.BRASS_WIND, SynthArchitecture.BREATH_FLUTE, 0.56f, 0.06f, 0.22f, 1f, 0.068f, 0.26f, 0.84f, 0.36f, 5.0f, 0.16f, 0.30f)
+
+        // Expanded Synth & Lead
+        p("syn_live", "Live Synth", ToneCategory.SYNTH, SynthArchitecture.SUPER_SAW, 0.90f, 0.24f, 0.68f, 1f, 0.008f, 0.28f, 0.84f, 0.28f, 5.8f, 0.10f, 0.03f)
+        p("syn_smooth", "Smooth Lead", ToneCategory.SYNTH, SynthArchitecture.ANALOG_SYNTH, 0.58f, 0.14f, 0.38f, 1f, 0.022f, 0.32f, 0.82f, 0.34f, 5.2f, 0.16f, 0.02f)
+        p("syn_fast", "Fast Lead", ToneCategory.SYNTH, SynthArchitecture.SUPER_SAW, 0.94f, 0.18f, 0.72f, 1f, 0.003f, 0.20f, 0.78f, 0.18f, 6.4f, 0.08f, 0.03f)
+        p("syn_soft", "Soft Lead", ToneCategory.SYNTH, SynthArchitecture.PAD_ATMOSPHERE, 0.44f, 0.16f, 0.24f, 1f, 0.048f, 0.38f, 0.78f, 0.46f, 4.8f, 0.14f, 0.03f)
+        p("syn_flanger", "Flanger Lead", ToneCategory.SYNTH, SynthArchitecture.SUPER_SAW, 0.88f, 0.32f, 0.66f, 1f, 0.012f, 0.28f, 0.84f, 0.34f, 5.6f, 0.20f, 0.04f)
+        p("syn_fantasy", "Fantasia Pad", ToneCategory.SYNTH, SynthArchitecture.BELL_CHIME, 0.84f, 0.28f, 0.56f, 3f, 0.012f, 1.45f, 0.58f, 1.15f, 4.4f, 0.14f, 0.05f, fav = true)
+
+        // Guitar & Pluck
+        p("gtr_steel", "Steel Guitar", ToneCategory.GUITAR_PLUCK, SynthArchitecture.GUITAR_PLUCK, 0.84f, 0.08f, 0.42f, 2f, 0.002f, 1.05f, 0.08f, 0.32f, 4.5f, 0.04f, 0.14f)
+        p("gtr_clean", "Clean Guitar", ToneCategory.GUITAR_PLUCK, SynthArchitecture.GUITAR_PLUCK, 0.72f, 0.06f, 0.36f, 2f, 0.003f, 1.15f, 0.22f, 0.34f, 4.6f, 0.06f, 0.08f)
+        p("gtr_rock", "Rock Guitar", ToneCategory.GUITAR_PLUCK, SynthArchitecture.GUITAR_PLUCK, 0.92f, 0.14f, 0.82f, 2f, 0.003f, 1.25f, 0.55f, 0.36f, 5.4f, 0.12f, 0.10f)
+        p("gtr_mandolin", "Mandolin", ToneCategory.GUITAR_PLUCK, SynthArchitecture.BANJO_PLUCK, 0.90f, 0.22f, 0.58f, 2f, 0.002f, 0.72f, 0.08f, 0.22f, 6.8f, 0.12f, 0.16f)
+        p("gtr_dulcimer", "Dulcimer", ToneCategory.GUITAR_PLUCK, SynthArchitecture.SANTOOR, 0.86f, 0.22f, 0.56f, 3f, 0.002f, 1.20f, 0.06f, 0.56f, 4.0f, 0.04f, 0.10f)
+        p("gtr_koto", "Koto Pluck", ToneCategory.GUITAR_PLUCK, SynthArchitecture.BANJO_PLUCK, 0.84f, 0.10f, 0.62f, 2f, 0.002f, 0.92f, 0.04f, 0.34f, 4.6f, 0.06f, 0.16f)
+        p("gtr_harp", "Concert Harp", ToneCategory.GUITAR_PLUCK, SynthArchitecture.GUITAR_PLUCK, 0.66f, 0.06f, 0.26f, 2f, 0.004f, 1.65f, 0.08f, 0.85f, 4.2f, 0.04f, 0.06f)
+
+        // Organ & Accordion
+        p("org_80s", "80s Synth Organ", ToneCategory.ORGAN, SynthArchitecture.DRAWBAR_ORGAN, 0.82f, 0.16f, 0.68f, 2f, 0.006f, 0.16f, 0.92f, 0.20f, 6.0f, 0.16f, 0.05f)
+        p("org_reed", "Reed Organ", ToneCategory.ORGAN, SynthArchitecture.HARMONIUM, 0.66f, 0.14f, 0.54f, 1f, 0.028f, 0.20f, 0.92f, 0.26f, 5.0f, 0.08f, 0.06f)
+        p("org_accordion", "Live Accordion", ToneCategory.ORGAN, SynthArchitecture.ACCORDION, 0.78f, 0.26f, 0.62f, 1f, 0.018f, 0.16f, 0.94f, 0.22f, 5.4f, 0.12f, 0.08f, fav = true)
+        p("org_mouth", "Mouth Organ", ToneCategory.ORGAN, SynthArchitecture.ACCORDION, 0.80f, 0.18f, 0.58f, 1f, 0.014f, 0.18f, 0.90f, 0.20f, 5.8f, 0.18f, 0.10f)
+        p("org_bluesharp", "Blues Harp", ToneCategory.ORGAN, SynthArchitecture.ACCORDION, 0.84f, 0.14f, 0.66f, 1f, 0.012f, 0.16f, 0.88f, 0.18f, 6.4f, 0.24f, 0.14f)
+
+        // Choir & Special FX
+        p("cfx_female", "Female Choir", ToneCategory.CHOIR_FX, SynthArchitecture.CHOIR_FORMANT, 0.66f, 0.26f, 0.30f, 1f, 0.22f, 0.38f, 0.90f, 0.86f, 5.0f, 0.16f, 0.06f)
+        p("cfx_film", "Film Choir", ToneCategory.CHOIR_FX, SynthArchitecture.CHOIR_FORMANT, 0.74f, 0.34f, 0.38f, 1f, 0.36f, 0.44f, 0.94f, 1.12f, 4.4f, 0.14f, 0.07f)
+        p("cfx_orchhit", "Orchestra Hit", ToneCategory.CHOIR_FX, SynthArchitecture.ORCH_HIT, 0.94f, 0.36f, 0.86f, 1f, 0.004f, 0.48f, 0.08f, 0.28f, 4.5f, 0f, 0.16f)
+        p("cfx_bells", "Stage Bells", ToneCategory.CHOIR_FX, SynthArchitecture.BELL_CHIME, 0.90f, 0.16f, 0.74f, 3.5f, 0.002f, 1.55f, 0.14f, 1.10f, 4.2f, 0.06f, 0.04f)
+        p("cfx_chimes", "Wind Chimes", ToneCategory.CHOIR_FX, SynthArchitecture.BELL_CHIME, 0.95f, 0.30f, 0.68f, 4.2f, 0.002f, 1.85f, 0.06f, 1.40f, 4.0f, 0.04f, 0.08f)
+        p("cfx_musicbox", "Music Box", ToneCategory.CHOIR_FX, SynthArchitecture.BELL_CHIME, 0.88f, 0.06f, 0.50f, 3.0f, 0.002f, 1.15f, 0.04f, 0.68f, 4.0f, 0f, 0.04f)
+        p("cfx_cinefx", "Cinematic FX", ToneCategory.CHOIR_FX, SynthArchitecture.PAD_ATMOSPHERE, 0.76f, 0.48f, 0.64f, 2.5f, 0.45f, 0.95f, 0.88f, 1.85f, 2.8f, 0.28f, 0.18f)
     }
 
     fun findById(id: String): SynthTone = tones.firstOrNull { it.id == id } ?: tones.first()
@@ -465,89 +574,7 @@ object SynthCatalog {
 
     private fun s(pattern: String): List<Boolean> = pattern.map { it == 'x' || it == 'X' }
 
-    val defaultRhythms: List<RhythmPattern> = listOf(
-        RhythmPattern(
-            id = "rhy_bollywood", name = "Bollywood Groove", genre = "Indian / Film", bpm = 108, timeSignature = "4/4",
-            tracks = listOf(
-                DrumTrackRow("Dhol Bass", PadSoundType.DHOL_BASS, s("x..x..x.x..x..x.")),
-                DrumTrackRow("Tabla Na", PadSoundType.TABLA_NA, s("..x.x..x..x.x..x")),
-                DrumTrackRow("Tabla Dha", PadSoundType.TABLA_DHA, s("x...x...x...x...")),
-                DrumTrackRow("Shaker", PadSoundType.SHAKER, s("x.x.x.x.x.x.x.x."))
-            )
-        ),
-        RhythmPattern(
-            id = "rhy_keherwa", name = "Keherwa Taal", genre = "Indian Classical", bpm = 116, timeSignature = "4/4",
-            tracks = listOf(
-                DrumTrackRow("Tabla Dha", PadSoundType.TABLA_DHA, s("x...x...x...x...")),
-                DrumTrackRow("Tabla Na", PadSoundType.TABLA_NA, s("..x...x...x...x.")),
-                DrumTrackRow("Dhol Bass", PadSoundType.DHOL_BASS, s("x.....x.x.....x.")),
-                DrumTrackRow("Shaker", PadSoundType.SHAKER, s("x.x.x.x.x.x.x.x."))
-            )
-        ),
-        RhythmPattern(
-            id = "rhy_bhangra", name = "Punjabi Dhol", genre = "Indian Folk", bpm = 126, timeSignature = "4/4",
-            tracks = listOf(
-                DrumTrackRow("Dhol Bass", PadSoundType.DHOL_BASS, s("x..x..x.x..x..x.")),
-                DrumTrackRow("Dhol Treble", PadSoundType.DHOL_TREBLE, s(".xx.x.xx.xx.x.xx")),
-                DrumTrackRow("Hall Clap", PadSoundType.CLAP_HALL, s("....x.......x...")),
-                DrumTrackRow("Shaker", PadSoundType.SHAKER, s("xxxxxxxxxxxxxxxx"))
-            )
-        ),
-        RhythmPattern(
-            id = "rhy_pop", name = "Modern Pop", genre = "Pop", bpm = 118, timeSignature = "4/4",
-            tracks = listOf(
-                DrumTrackRow("Stage Kick", PadSoundType.KICK_STAGE, s("x...x...x...x...")),
-                DrumTrackRow("Snare", PadSoundType.SNARE_CRISPY, s("....x.......x...")),
-                DrumTrackRow("Closed HH", PadSoundType.HIHAT_CLOSED, s("x.x.x.x.x.x.x.x.")),
-                DrumTrackRow("Hall Clap", PadSoundType.CLAP_HALL, s("....x.......x..x"))
-            )
-        ),
-        RhythmPattern(
-            id = "rhy_rock", name = "Stage Rock", genre = "Rock", bpm = 132, timeSignature = "4/4",
-            tracks = listOf(
-                DrumTrackRow("Stage Kick", PadSoundType.KICK_STAGE, s("x..x..x.x..x....")),
-                DrumTrackRow("Snare", PadSoundType.SNARE_CRISPY, s("....x.......x...")),
-                DrumTrackRow("Closed HH", PadSoundType.HIHAT_CLOSED, s("x.x.x.x.x.x.x.x.")),
-                DrumTrackRow("Crash", PadSoundType.CRASH_CYM, s("x..............."))
-            )
-        ),
-        RhythmPattern(
-            id = "rhy_jazz", name = "Jazz Swing", genre = "Jazz", bpm = 138, timeSignature = "4/4",
-            tracks = listOf(
-                DrumTrackRow("Kick 808", PadSoundType.KICK_808, s("x.....x...x.....")),
-                DrumTrackRow("Snare", PadSoundType.SNARE_CRISPY, s("....x..x....x...")),
-                DrumTrackRow("Open HH", PadSoundType.HIHAT_OPEN, s("x..xx..xx..xx..x")),
-                DrumTrackRow("Shaker", PadSoundType.SHAKER, s("..x...x...x...x."))
-            )
-        ),
-        RhythmPattern(
-            id = "rhy_latin", name = "Latin Bossa", genre = "Latin", bpm = 122, timeSignature = "4/4",
-            tracks = listOf(
-                DrumTrackRow("Kick 808", PadSoundType.KICK_808, s("x..x.x..x..x.x..")),
-                DrumTrackRow("Tom High", PadSoundType.TOM_HIGH, s("x..x..x...x..x..")),
-                DrumTrackRow("Shaker", PadSoundType.SHAKER, s("xxxxxxxxxxxxxxxx")),
-                DrumTrackRow("Closed HH", PadSoundType.HIHAT_CLOSED, s("..x...x...x...x."))
-            )
-        ),
-        RhythmPattern(
-            id = "rhy_edm", name = "Electronic / EDM", genre = "Electronic", bpm = 128, timeSignature = "4/4",
-            tracks = listOf(
-                DrumTrackRow("Kick 808", PadSoundType.KICK_808, s("x...x...x...x...")),
-                DrumTrackRow("Hall Clap", PadSoundType.CLAP_HALL, s("....x.......x...")),
-                DrumTrackRow("Open HH", PadSoundType.HIHAT_OPEN, s("..x...x...x...x.")),
-                DrumTrackRow("Closed HH", PadSoundType.HIHAT_CLOSED, s("x.x.x.x.x.x.x.xx"))
-            )
-        ),
-        RhythmPattern(
-            id = "rhy_dance", name = "Club Dance", genre = "Dance", bpm = 124, timeSignature = "4/4",
-            tracks = listOf(
-                DrumTrackRow("Stage Kick", PadSoundType.KICK_STAGE, s("x...x...x...x..x")),
-                DrumTrackRow("Snare", PadSoundType.SNARE_CRISPY, s("....x..x....x...")),
-                DrumTrackRow("Open HH", PadSoundType.HIHAT_OPEN, s("..x...x...x...x.")),
-                DrumTrackRow("Shaker", PadSoundType.SHAKER, s("x.xxx.xxx.xxx.xx"))
-            )
-        )
-    )
+    val defaultRhythms: List<RhythmPattern> = RhythmCatalog.allRhythms
 
     val factoryPresets: List<FactoryPreset> = listOf(
         FactoryPreset("fp_concert", "Concert Grand Hall", PresetCategory.CONCERT_PIANO, "pno_concert", "str_ensemble", PlayMode.SINGLE, 60, 0, 0, EffectsConfig(reverbLevel = 0.42f, reverbType = ReverbType.HALL, chorusLevel = 0.08f, cutoff = 0.90f)),

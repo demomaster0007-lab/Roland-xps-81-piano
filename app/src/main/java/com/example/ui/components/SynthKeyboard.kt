@@ -67,6 +67,7 @@ fun SynthKeyboard(
     scaleRootPc: Int,
     guideNotes: Set<Int>,
     keyWidthScale: Float,
+    visibleKeysTarget: Int = 0,
     showLabels: Boolean,
     hapticEnabled: Boolean,
     scrollRequestKey: Int = -1,
@@ -84,25 +85,32 @@ fun SynthKeyboard(
     val whiteMidiList = remember(startMidi, endMidi) {
         (startMidi..endMidi).filter { !MusicTheory.isBlackKey(it) }
     }
-
-    val whiteKeyWidthDp = (38f * keyWidthScale).dp
-    val totalWidthDp = whiteKeyWidthDp * whiteMidiList.size
-    val whiteKeyWidthPx = with(density) { whiteKeyWidthDp.toPx() }
     val pointerToNote = remember { mutableStateMapOf<Int, Int>() }
-
-    // Scroll to C3/C4 center region on initial mount or layout switch
-    LaunchedEffect(layout, scrollRequestKey) {
-        val targetMidi = if (scrollRequestKey > 0) scrollRequestKey else 60
-        val idx = whiteMidiList.indexOfFirst { it >= targetMidi }.coerceAtLeast(0)
-        val px = (idx * whiteKeyWidthPx - whiteKeyWidthPx * 4).toInt().coerceAtLeast(0)
-        scrollState.scrollTo(px)
-    }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
             .background(Color(0xFF0A0607))
     ) {
+        val targetWhiteCount = if (visibleKeysTarget > 0) {
+            (visibleKeysTarget * 7f / 12f).coerceIn(7f, whiteMidiList.size.toFloat())
+        } else 0f
+        val whiteKeyWidthDp = if (targetWhiteCount > 0f) {
+            (maxWidth / targetWhiteCount).coerceIn(10.dp, 88.dp)
+        } else {
+            (38f * keyWidthScale).dp
+        }
+        val totalWidthDp = whiteKeyWidthDp * whiteMidiList.size
+        val whiteKeyWidthPx = with(density) { whiteKeyWidthDp.toPx() }
+
+        // Scroll to C3/C4 center region on initial mount, layout switch, or zoom change
+        LaunchedEffect(layout, scrollRequestKey, visibleKeysTarget, whiteKeyWidthPx) {
+            val targetMidi = if (scrollRequestKey > 0) scrollRequestKey else 60
+            val idx = whiteMidiList.indexOfFirst { it >= targetMidi }.coerceAtLeast(0)
+            val px = (idx * whiteKeyWidthPx - (with(density) { maxWidth.toPx() } * 0.38f)).toInt().coerceAtLeast(0)
+            scrollState.scrollTo(px)
+        }
+
         val keybedHeight = maxHeight
         val keybedHeightPx = with(density) { keybedHeight.toPx() }
         val blackKeyHeightPx = keybedHeightPx * 0.60f
