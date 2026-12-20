@@ -1,0 +1,6 @@
+{
+  "name": "RedStage X",
+  "description": "Professional red stage digital synthesizer keyboard with multi-voice DSP engine, 16 audio pads, rhythm machine, recording studio, MIDI support, and AI-assisted chord & melody generation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

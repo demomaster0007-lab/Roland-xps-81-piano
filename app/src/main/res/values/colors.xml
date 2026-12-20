@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="stage_obsidian">#FF100B0C</color>
+    <color name="crimson_body">#FF9E1522</color>
+    <color name="crimson_dark">#FF5C0A12</color>
+    <color name="lcd_bg">#FF0D1F24</color>
+    <color name="lcd_cyan">#FF63E6FF</color>
+</resources>
