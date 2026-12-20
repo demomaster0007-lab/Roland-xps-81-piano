@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.FolderSpecial
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.GridView
@@ -45,9 +46,12 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Piano
 import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Usb
+import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -70,17 +74,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.AppSection
 import com.example.ui.SynthViewModel
+import com.example.ui.screens.AcademyScreen
 import com.example.ui.screens.AiStudioScreen
+import com.example.ui.screens.ArrangerScreen
 import com.example.ui.screens.AudioPadsScreen
+import com.example.ui.screens.DiagnosticsScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.InstrumentsScreen
 import com.example.ui.screens.KeyboardScreen
 import com.example.ui.screens.MidiScreen
 import com.example.ui.screens.RecordingStudioScreen
 import com.example.ui.screens.RhythmScreen
+import com.example.ui.screens.SampleWorkshopScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SoundEditorScreen
 import com.example.ui.screens.SoundLibraryScreen
+import com.example.ui.screens.SynthLabScreen
 import com.example.ui.theme.CrimsonBright
 import com.example.ui.theme.LedRedOn
 import com.example.ui.theme.LocalSynthChassis
@@ -107,7 +116,10 @@ class MainActivity : ComponentActivity() {
             val vm: SynthViewModel = viewModel()
             val state by vm.uiState.collectAsStateWithLifecycle()
 
-            RedStageXTheme(themeMode = state.settings.themeMode) {
+            RedStageXTheme(
+                themeMode = state.settings.themeMode,
+                highContrast = state.settings.highContrast
+            ) {
                 RedStageApp(viewModel = vm)
             }
         }
@@ -147,13 +159,18 @@ private fun sectionIcon(section: AppSection): ImageVector = when (section) {
     AppSection.HOME -> Icons.Default.Home
     AppSection.KEYBOARD -> Icons.Default.Piano
     AppSection.INSTRUMENTS -> Icons.Default.QueueMusic
+    AppSection.SYNTH_LAB -> Icons.Default.Waves
     AppSection.SOUND_EDITOR -> Icons.Default.Tune
     AppSection.AUDIO_PADS -> Icons.Default.GridView
     AppSection.RHYTHM -> Icons.Default.GraphicEq
+    AppSection.ARRANGER -> Icons.Default.Build
+    AppSection.SAMPLER -> Icons.Default.Mic
+    AppSection.ACADEMY -> Icons.Default.School
     AppSection.RECORDING_STUDIO -> Icons.Default.Mic
     AppSection.MIDI -> Icons.Default.Usb
     AppSection.SOUND_LIBRARY -> Icons.Default.FolderSpecial
     AppSection.AI_COMPOSER -> Icons.Default.AutoAwesome
+    AppSection.DIAGNOSTICS -> Icons.Default.Speed
     AppSection.SETTINGS -> Icons.Default.Settings
 }
 
@@ -162,11 +179,18 @@ private fun RedStageApp(viewModel: SynthViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val polyVoices by viewModel.audioEngine.activeVoicesCount.collectAsStateWithLifecycle()
     val peakLevel by viewModel.audioEngine.peakLevel.collectAsStateWithLifecycle()
+    val telemetry by viewModel.audioEngine.telemetry.collectAsStateWithLifecycle()
+    val sampleWaveform by viewModel.audioEngine.sampleWaveform.collectAsStateWithLifecycle()
     val favoriteIds by viewModel.favoriteToneIds.collectAsStateWithLifecycle()
     val recentIds by viewModel.recentToneIds.collectAsStateWithLifecycle()
     val userPresets by viewModel.userPresets.collectAsStateWithLifecycle()
     val recordings by viewModel.recordings.collectAsStateWithLifecycle()
     val padPresets by viewModel.padPresets.collectAsStateWithLifecycle()
+    val setlistEntries by viewModel.setlistEntries.collectAsStateWithLifecycle()
+    val synthPatches by viewModel.synthPatches.collectAsStateWithLifecycle()
+    val practiceRecords by viewModel.practiceRecords.collectAsStateWithLifecycle()
+    val sequencerProjects by viewModel.sequencerProjects.collectAsStateWithLifecycle()
+    val installedPackIds by viewModel.installedPackIds.collectAsStateWithLifecycle()
     val midiDevices by viewModel.midiEngine.devices.collectAsStateWithLifecycle()
     val midiStatus by viewModel.midiEngine.status.collectAsStateWithLifecycle()
     val midiLog by viewModel.midiEngine.monitorLog.collectAsStateWithLifecycle()
@@ -209,13 +233,82 @@ private fun RedStageApp(viewModel: SynthViewModel) {
                         AppSection.HOME -> HomeScreen(state, favoriteIds, polyVoices, midiStatus, viewModel)
                         AppSection.KEYBOARD -> KeyboardScreen(state, polyVoices, peakLevel, midiStatus, viewModel)
                         AppSection.INSTRUMENTS -> InstrumentsScreen(state, favoriteIds, recentIds, viewModel)
+                        AppSection.SYNTH_LAB -> SynthLabScreen(
+                            uiState = state,
+                            telemetry = telemetry,
+                            savedPatches = synthPatches,
+                            onUpdateDesign = viewModel::updateSynthDesign,
+                            onSavePatch = viewModel::saveSynthPatch,
+                            onLoadPatch = viewModel::loadSynthPatch,
+                            onDeletePatch = viewModel::deleteSynthPatch,
+                            onPreviewChord = { viewModel.auditionChordSymbol("Cmaj7") }
+                        )
                         AppSection.SOUND_EDITOR -> SoundEditorScreen(state, viewModel)
                         AppSection.AUDIO_PADS -> AudioPadsScreen(state, padPresets, viewModel)
                         AppSection.RHYTHM -> RhythmScreen(state, viewModel)
+                        AppSection.ARRANGER -> ArrangerScreen(
+                            uiState = state,
+                            setlist = setlistEntries,
+                            projects = sequencerProjects,
+                            onApplyScene = viewModel::applyPerformanceScene,
+                            onToggleMultiZone = viewModel::toggleMultiZone,
+                            onUpdateZone = viewModel::updateZone,
+                            onSetSongSection = viewModel::setSongSection,
+                            onTogglePlayback = viewModel::toggleRhythmPlayback,
+                            onSetSwing = viewModel::setSwing,
+                            onToggleMute = viewModel::toggleDrumMute,
+                            onToggleSolo = viewModel::toggleDrumSolo,
+                            onTogglePianoRoll = viewModel::togglePianoRollNote,
+                            onGenerateBassline = viewModel::generateBasslineForArranger,
+                            onClearPianoRoll = viewModel::clearPianoRoll,
+                            onSetChordInversion = viewModel::setChordInversion,
+                            onToggleChordHold = viewModel::toggleChordHold,
+                            onAuditionChord = viewModel::auditionChordSymbol,
+                            onSaveSetlist = viewModel::saveSetlistEntry,
+                            onLoadSetlist = viewModel::loadSetlistEntry,
+                            onDeleteSetlist = viewModel::deleteSetlistEntry,
+                            onSaveProject = viewModel::saveSequencerProject,
+                            onDeleteProject = viewModel::deleteSequencerProject
+                        )
+                        AppSection.SAMPLER -> SampleWorkshopScreen(
+                            uiState = state,
+                            waveform = sampleWaveform,
+                            onImportWav = viewModel::importCustomSample,
+                            onMicStateChange = viewModel::setMicSampling,
+                            onMicSampleReady = viewModel::setRawMicSample,
+                            onSetTrimRange = viewModel::setSampleTrimRange,
+                            onApplyTrim = viewModel::applySampleTrim,
+                            onNormalize = viewModel::normalizeSample,
+                            onFade = viewModel::fadeSample,
+                            onReverse = viewModel::reverseSample,
+                            onToggleLoop = viewModel::toggleSampleLoop,
+                            onSetSpeed = viewModel::setSampleSpeed,
+                            onSetRootMidi = viewModel::setSampleRootMidi,
+                            onAuditionNote = viewModel::previewNote
+                        )
+                        AppSection.ACADEMY -> AcademyScreen(
+                            uiState = state,
+                            practiceRecords = practiceRecords,
+                            onStartLesson = viewModel::startLesson,
+                            onStopLesson = viewModel::stopLesson,
+                            onKeyTap = { midi -> viewModel.onKeyPressed(midi) }
+                        )
                         AppSection.RECORDING_STUDIO -> RecordingStudioScreen(state, recordings, peakLevel, viewModel)
                         AppSection.MIDI -> MidiScreen(state, midiDevices, midiStatus, midiLog, midiMappings, viewModel)
                         AppSection.SOUND_LIBRARY -> SoundLibraryScreen(state, userPresets, viewModel)
                         AppSection.AI_COMPOSER -> AiStudioScreen(state, aiState, viewModel)
+                        AppSection.DIAGNOSTICS -> DiagnosticsScreen(
+                            uiState = state,
+                            telemetry = telemetry,
+                            installedPackIds = installedPackIds,
+                            onRunLatencyTest = viewModel::runLatencyTest,
+                            onRunIntegrityCheck = viewModel::runSampleIntegrityCheck,
+                            onSaveBackupSnapshot = viewModel::triggerCrashRecoverySnapshot,
+                            onTogglePack = viewModel::togglePackInstalled,
+                            onPreviewPackTone = { toneId ->
+                                viewModel.selectPrimaryTone(com.example.audio.SynthCatalog.findById(toneId), preview = true)
+                            }
+                        )
                         AppSection.SETTINGS -> SettingsScreen(state, viewModel)
                     }
                 }
@@ -224,14 +317,23 @@ private fun RedStageApp(viewModel: SynthViewModel) {
             if (state.immersiveKeyboard && state.currentSection == AppSection.KEYBOARD) {
                 contentSlot(Modifier.fillMaxSize())
             } else if (isWide) {
-                // Landscape / Tablet: Compact left Hardware Navigation Rail
+                // Landscape / Tablet: Compact Hardware Navigation Rail (flips for left-handed mode)
                 Row(modifier = Modifier.fillMaxSize()) {
-                    HardwareSideRail(
-                        current = state.currentSection,
-                        isRecording = state.isRecording,
-                        onSelect = viewModel::navigateTo
-                    )
+                    if (!state.settings.leftHanded) {
+                        HardwareSideRail(
+                            current = state.currentSection,
+                            isRecording = state.isRecording,
+                            onSelect = viewModel::navigateTo
+                        )
+                    }
                     contentSlot(Modifier.weight(1f).fillMaxHeight())
+                    if (state.settings.leftHanded) {
+                        HardwareSideRail(
+                            current = state.currentSection,
+                            isRecording = state.isRecording,
+                            onSelect = viewModel::navigateTo
+                        )
+                    }
                 }
             } else {
                 // Portrait: Content + Scrollable Hardware Bottom Console Strip

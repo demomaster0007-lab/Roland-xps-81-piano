@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.FolderSpecial
+import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.LibraryMusic
@@ -29,9 +30,12 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Piano
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QueueMusic
+import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Usb
+import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -89,13 +93,18 @@ fun HomeScreen(
     val modules = listOf(
         HomeModuleCard(AppSection.KEYBOARD, "Stage Keyboard", "${state.settings.keyboardLayout.label} Multi-Touch", Icons.Default.Piano, CrimsonBright),
         HomeModuleCard(AppSection.INSTRUMENTS, "Instruments", "${SynthCatalog.tones.size} Pro Tones", Icons.Default.QueueMusic, LedCyanOn),
-        HomeModuleCard(AppSection.SOUND_EDITOR, "Sound Editor", "Filter · ADSR · 10 FX", Icons.Default.Tune, LedAmberOn),
+        HomeModuleCard(AppSection.SYNTH_LAB, "Synth Lab", "VA · FM · WT · Scope", Icons.Default.Waves, LedCyanOn),
+        HomeModuleCard(AppSection.SOUND_EDITOR, "Effects Rack", "EQ · Tape · Wah · Gate", Icons.Default.Tune, LedAmberOn),
+        HomeModuleCard(AppSection.ARRANGER, "Arranger", "Scenes · Roll · Setlist", Icons.Default.Build, CrimsonBright),
+        HomeModuleCard(AppSection.SAMPLER, "Sample Workshop", "Mic Capture & Trim", Icons.Default.Mic, LedGreenOn),
+        HomeModuleCard(AppSection.ACADEMY, "Piano Academy", "Staff Lessons & Score", Icons.Default.School, LedAmberOn),
         HomeModuleCard(AppSection.AUDIO_PADS, "Audio Pads", "16 Velocity Pads", Icons.Default.GridView, LedGreenOn),
         HomeModuleCard(AppSection.RHYTHM, "Rhythm Machine", "Indian & Western Grooves", Icons.Default.GraphicEq, LedRedOn),
         HomeModuleCard(AppSection.RECORDING_STUDIO, "Recording Studio", "WAV & MIDI Capture", Icons.Default.Mic, LedAmberOn),
         HomeModuleCard(AppSection.MIDI, "MIDI Console", midiStatus, Icons.Default.Usb, LedCyanOn),
         HomeModuleCard(AppSection.SOUND_LIBRARY, "Sound Library", "Presets & WAV Import", Icons.Default.FolderSpecial, LedGreenOn),
-        HomeModuleCard(AppSection.AI_COMPOSER, "AI Chord Studio", "Gemini Chords & Melody", Icons.Default.AutoAwesome, LedCyanOn),
+        HomeModuleCard(AppSection.AI_COMPOSER, "AI Studio", "10 Creative Modes", Icons.Default.AutoAwesome, LedCyanOn),
+        HomeModuleCard(AppSection.DIAGNOSTICS, "Diagnostics & Packs", "14 Expansion Packs", Icons.Default.Speed, LedGreenOn),
         HomeModuleCard(AppSection.SETTINGS, "System Setup", "${state.settings.sampleRate / 1000}kHz · ${state.settings.polyphony}V", Icons.Default.Settings, SilkScreenDim)
     )
 

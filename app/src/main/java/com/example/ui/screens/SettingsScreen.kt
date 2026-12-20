@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -133,6 +134,39 @@ fun SettingsScreen(
                         }, Modifier.weight(1f), LedAmberOn)
                     }
                 }
+            }
+        }
+
+        // Accessibility & Ergonomics
+        item {
+            SettingsCard("ACCESSIBILITY & CONNECTIVITY") {
+                ToggleRow("High-Contrast Stage Mode", s.highContrast) { on ->
+                    viewModel.updateSettings { it.copy(highContrast = on) }
+                }
+                ToggleRow("Large Touch Controls", s.largeButtons) { on ->
+                    viewModel.updateSettings { it.copy(largeButtons = on) }
+                }
+                ToggleRow("Left-Handed Rail Layout", s.leftHanded) { on ->
+                    viewModel.updateSettings { it.copy(leftHanded = on) }
+                }
+                ToggleRow("MIDI Clock Sync Out", s.midiClockSync) { on ->
+                    viewModel.updateSettings { it.copy(midiClockSync = on) }
+                }
+                ToggleRow("Safe Audio Mode (Extra Buffer)", s.safeMode) { on ->
+                    viewModel.updateSettings {
+                        it.copy(safeMode = on, bufferFrames = if (on) 512 else 256)
+                    }
+                }
+                Text("UI Scale: ${(s.uiScale * 100).toInt()}%", style = MaterialTheme.typography.bodySmall, color = SilkScreenDim)
+                Slider(
+                    value = (s.uiScale - 0.85f) / 0.35f,
+                    onValueChange = { v -> viewModel.updateSettings { it.copy(uiScale = (0.85f + v * 0.35f)) } }
+                )
+                Text("LED Animation Intensity: ${(s.animationIntensity * 100).toInt()}%", style = MaterialTheme.typography.bodySmall, color = SilkScreenDim)
+                Slider(
+                    value = s.animationIntensity,
+                    onValueChange = { v -> viewModel.updateSettings { it.copy(animationIntensity = v) } }
+                )
             }
         }
 

@@ -28,6 +28,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -74,9 +75,21 @@ fun AiStudioScreen(
     var selectedKey by remember { mutableStateOf("C") }
     var selectedScale by remember { mutableStateOf(MusicalScale.MAJOR) }
     var selectedMood by remember { mutableStateOf("Bollywood Ballad") }
+    var customPrompt by remember { mutableStateOf("") }
 
-    val moods = listOf("Bollywood Ballad", "Cinematic Epic", "Worship Ambient", "Jazz Lounge", "Pop Anthem", "Classical Raga", "EDM Drop")
-    val modes = listOf("Chord Progression", "Chord Suggestion", "Melody Phrase")
+    val moods = listOf("Bollywood Ballad", "Cinematic Epic", "Worship Ambient", "Jazz Lounge", "Pop Anthem", "Classical Raga", "EDM Drop", "Lo-Fi Chill")
+    val modes = listOf(
+        "Chord Progression",
+        "Melody Phrase",
+        "Bassline",
+        "Drum Pattern",
+        "Arrangement",
+        "Sound Design",
+        "Instrument Rec",
+        "Theory Q&A",
+        "Preset Search",
+        "Practice Feedback"
+    )
 
     LazyColumn(
         modifier = modifier
@@ -108,18 +121,28 @@ fun AiStudioScreen(
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("GENERATOR MODE", style = MaterialTheme.typography.labelLarge, color = SilkScreenDim)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("AI STUDIO MODE", style = MaterialTheme.typography.labelLarge, color = SilkScreenDim)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     modes.forEach { m ->
                         HardwareLedButton(
-                            label = m.substringBefore(" "),
+                            label = m,
                             active = selectedMode == m,
                             onClick = { selectedMode = m },
                             ledColor = LedCyanOn,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.width(126.dp)
                         )
                     }
                 }
+                OutlinedTextField(
+                    value = customPrompt,
+                    onValueChange = { customPrompt = it },
+                    label = { Text("Ask anything or describe a vibe (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("ai_custom_prompt_input")
+                )
 
                 Text("KEY SIGNATURE", style = MaterialTheme.typography.labelLarge, color = SilkScreenDim)
                 Row(
@@ -164,7 +187,13 @@ fun AiStudioScreen(
 
                 Button(
                     onClick = {
-                        viewModel.generateAiComposition(selectedMode, selectedKey, selectedScale.label, selectedMood)
+                        viewModel.generateAiComposition(
+                            selectedMode,
+                            selectedKey,
+                            selectedScale.label,
+                            selectedMood,
+                            customPrompt.trim()
+                        )
                     },
                     enabled = aiState !is AiComposerUiState.Loading,
                     colors = ButtonDefaults.buttonColors(containerColor = CrimsonBright),
@@ -226,6 +255,15 @@ fun AiStudioScreen(
                         }
                         if (res.explanation.isNotBlank()) {
                             Text(res.explanation, style = MaterialTheme.typography.bodySmall, color = SilkScreenWhite.copy(alpha = 0.9f))
+                        }
+                        if (res.recipeSummary.isNotBlank()) {
+                            Text("RECIPE: ${res.recipeSummary}", fontFamily = ShareTechMonoFontFamily, fontSize = 10.sp, color = LedAmberOn)
+                        }
+                        if (res.recommendedTone.isNotBlank()) {
+                            Text("SUGGESTED TONE: ${res.recommendedTone}", fontFamily = ShareTechMonoFontFamily, fontSize = 10.sp, color = LedCyanOn)
+                        }
+                        if (res.practiceTip.isNotBlank()) {
+                            Text("COACH TIP: ${res.practiceTip}", style = MaterialTheme.typography.bodySmall, color = LedGreenOn)
                         }
 
                         // Playable Chord Progression Chips

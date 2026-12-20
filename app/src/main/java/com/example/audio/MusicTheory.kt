@@ -32,6 +32,11 @@ object MusicTheory {
         ChordDefinition("7", "Dominant 7th", listOf(0, 4, 7, 10)),
         ChordDefinition("maj7", "Major 7th", listOf(0, 4, 7, 11)),
         ChordDefinition("m7", "Minor 7th", listOf(0, 3, 7, 10)),
+        ChordDefinition("9", "Dominant 9th", listOf(0, 4, 7, 10, 14)),
+        ChordDefinition("maj9", "Major 9th", listOf(0, 4, 7, 11, 14)),
+        ChordDefinition("m9", "Minor 9th", listOf(0, 3, 7, 10, 14)),
+        ChordDefinition("11", "Eleventh", listOf(0, 4, 7, 10, 14, 17)),
+        ChordDefinition("13", "Thirteenth", listOf(0, 4, 7, 10, 14, 21)),
         ChordDefinition("sus4", "Suspended 4th", listOf(0, 5, 7)),
         ChordDefinition("sus2", "Suspended 2nd", listOf(0, 2, 7)),
         ChordDefinition("dim", "Diminished", listOf(0, 3, 6)),
@@ -42,6 +47,38 @@ object MusicTheory {
     )
 
     val libraryChords: List<ChordDefinition> = chordTemplates
+
+    fun applyInversion(notes: List<Int>, inversion: Int): List<Int> {
+        if (notes.isEmpty() || inversion <= 0) return notes
+        val mut = notes.sorted().toMutableList()
+        repeat(inversion.coerceAtMost(mut.size - 1)) {
+            val lowest = mut.removeAt(0)
+            mut.add((lowest + 12).coerceAtMost(108))
+        }
+        return mut
+    }
+
+    fun generateBassline(rootMidi: Int, scale: MusicalScale, steps: Int = 16): List<PianoRollNote> {
+        val base = (rootMidi.coerceIn(36, 48))
+        val degs = scale.intervals.toList().sorted().ifEmpty { listOf(0, 4, 7) }
+        val fifth = degs.firstOrNull { it == 7 } ?: degs.last()
+        return listOf(0, 3, 6, 8, 10, 12, 14).filter { it < steps }.mapIndexed { idx, step ->
+            val offset = when (idx % 4) {
+                0 -> 0
+                1 -> fifth
+                2 -> degs.getOrElse(2) { 7 }
+                else -> if (idx % 2 == 0) 12 else fifth
+            }
+            PianoRollNote(
+                id = 5000L + idx,
+                midi = (base + offset).coerceIn(28, 55),
+                startStep = step,
+                lengthSteps = if (idx % 3 == 0) 2 else 1,
+                velocity = 0.88f,
+                trackIndex = 1
+            )
+        }
+    }
 
     fun midiToFrequency(midiNote: Int, pitchBendSemitones: Float = 0f): Float {
         return (440.0 * 2.0.pow((midiNote + pitchBendSemitones - 69.0) / 12.0)).toFloat()
@@ -95,7 +132,7 @@ object MusicTheory {
         for (root in pcs) {
             val intervals = pcs.map { (it - root + 12) % 12 }.toSet()
             for (template in chordTemplates) {
-                val tplSet = template.intervals.toSet()
+                val tplSet = template.intervals.map { it % 12 }.toSet()
                 val matches = intervals.intersect(tplSet).size
                 if (matches == tplSet.size && matches > bestScore) {
                     bestScore = matches
@@ -123,7 +160,7 @@ object MusicTheory {
             .ifEmpty { listOf("Chromatic / Modulating") }
     }
 
-    fun parseChordSymbolToMidi(symbol: String, octave: Int = 4): List<Int> {
+    fun parseChordSymbolToMidi(symbol: String, octave: Int = 4, inversion: Int = 0): List<Int> {
         val trimmed = symbol.trim()
         if (trimmed.isEmpty()) return emptyList()
         val rootChar = trimmed[0].uppercaseChar()
@@ -146,29 +183,30 @@ object MusicTheory {
         }
         val suffix = trimmed.substring(restIdx).substringBefore('/').lowercase()
         val intervals = when {
-            suffix.startsWith("maj7") || suffix == "m7+" -> listOf(0, 4, 7, 11)
+            suffix.startsWith("13") -> listOf(0, 4, 7, 10, 14, 21)
+            suffix.startsWith("11") -> listOf(0, 4, 7, 10, 14, 17)
             suffix.startsWith("maj9") -> listOf(0, 4, 7, 11, 14)
+            suffix.startsWith("maj7") || suffix == "m7+" -> listOf(0, 4, 7, 11)
             suffix.startsWith("m7b5") -> listOf(0, 3, 6, 10)
             suffix.startsWith("dim7") -> listOf(0, 3, 6, 9)
             suffix.startsWith("dim") -> listOf(0, 3, 6)
             suffix.startsWith("aug") -> listOf(0, 4, 8)
             suffix.startsWith("sus4") -> listOf(0, 5, 7)
             suffix.startsWith("sus2") -> listOf(0, 2, 7)
-            suffix.startsWith("add9") -> listOf(0, 4, 7, 14)
+            suffix.startsWith("add9") -> listOf(0, 2, 4, 7)
             suffix.startsWith("m9") || suffix.startsWith("min9") -> listOf(0, 3, 7, 10, 14)
             suffix.startsWith("m7") || suffix.startsWith("min7") -> listOf(0, 3, 7, 10)
             suffix.startsWith("m6") || suffix.startsWith("min6") -> listOf(0, 3, 7, 9)
             suffix.startsWith("m") && !suffix.startsWith("maj") -> listOf(0, 3, 7)
-            suffix.startsWith("7") -> listOf(0, 4, 7, 10)
             suffix.startsWith("9") -> listOf(0, 4, 7, 10, 14)
+            suffix.startsWith("7") -> listOf(0, 4, 7, 10)
             suffix.startsWith("6") -> listOf(0, 4, 7, 9)
             else -> listOf(0, 4, 7)
         }
         val base = (octave + 1) * 12 + rootIdx
-        return intervals.map { base + it }
+        return applyInversion(intervals.map { base + it }, inversion)
     }
 
-    /** Returns staff vertical step relative to middle C (C4 = 0, D4 = 1, E4 = 2...). */
     fun midiToStaffStep(midiNote: Int): Int {
         val pc = ((midiNote % 12) + 12) % 12
         val oct = (midiNote / 12) - 1

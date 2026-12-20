@@ -44,6 +44,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Switch
+import com.example.audio.DelayMode
 import com.example.audio.EffectsConfig
 import com.example.audio.FilterMode
 import com.example.audio.PresetCategory
@@ -177,7 +181,7 @@ fun SoundEditorScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     FilterMode.entries.forEach { mode ->
                         HardwareLedButton(
-                            label = if (mode == FilterMode.LOW_PASS) "LOW-PASS" else "HIGH-PASS",
+                            label = mode.label,
                             active = fx.filterMode == mode,
                             onClick = { viewModel.updateEffects { it.copy(filterMode = mode) } },
                             ledColor = LedCyanOn,
@@ -218,6 +222,54 @@ fun SoundEditorScreen(
                 }
                 FxSliderRow("Delay Time", "${fx.delayTimeMs.toInt()} ms", (fx.delayTimeMs - 60f) / 740f) { v ->
                     viewModel.updateEffects { it.copy(delayTimeMs = 60f + v * 740f) }
+                }
+                Spacer(Modifier.height(4.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DelayMode.entries.forEach { dm ->
+                        HardwareLedButton(
+                            label = dm.label,
+                            active = fx.delayMode == dm,
+                            onClick = { viewModel.updateEffects { it.copy(delayMode = dm) } },
+                            ledColor = LedAmberOn,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Studio Rack FX Presets & Character Processors
+        item {
+            EditorPanelCard(title = "STUDIO FX RACK & CHARACTER") {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf("Dry Studio", "Lush Hall", "Lo-Fi Tape", "Arena Lead", "Funk Wah").forEach { name ->
+                        OutlinedButton(onClick = { viewModel.applyFxPreset(name) }) {
+                            Text(name, fontSize = 11.sp)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    SynthRotaryKnob("CAB SIM", fx.cabinetSim, { v -> viewModel.updateEffects { it.copy(cabinetSim = v) } }, accentColor = LedAmberOn)
+                    SynthRotaryKnob("AUTO-WAH", fx.autoWah, { v -> viewModel.updateEffects { it.copy(autoWah = v) } }, accentColor = LedCyanOn)
+                    SynthRotaryKnob("CRUSHER", fx.bitCrusher, { v -> viewModel.updateEffects { it.copy(bitCrusher = v) } }, accentColor = LedRedOn)
+                    SynthRotaryKnob("LO-FI", fx.lofiWear, { v -> viewModel.updateEffects { it.copy(lofiWear = v) } }, accentColor = LedAmberOn)
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    SynthRotaryKnob("EXCITER", fx.exciter, { v -> viewModel.updateEffects { it.copy(exciter = v) } }, accentColor = LedGreenOn)
+                    SynthRotaryKnob("PUNCH", fx.transientPunch, { v -> viewModel.updateEffects { it.copy(transientPunch = v) } }, accentColor = LedRedOn)
+                    SynthRotaryKnob("GATE", fx.noiseGate, { v -> viewModel.updateEffects { it.copy(noiseGate = v) } }, accentColor = LedCyanOn)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Brickwall Master Limiter", style = MaterialTheme.typography.bodyMedium, color = SilkScreenWhite)
+                    Switch(checked = fx.limiterOn, onCheckedChange = { on -> viewModel.updateEffects { it.copy(limiterOn = on) } })
                 }
             }
         }

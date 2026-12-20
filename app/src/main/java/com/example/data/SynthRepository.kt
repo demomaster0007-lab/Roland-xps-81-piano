@@ -2,13 +2,19 @@ package com.example.data
 
 import android.content.Context
 import com.example.audio.AudioPadItem
+import com.example.audio.DelayMode
 import com.example.audio.EffectsConfig
 import com.example.audio.FilterMode
 import com.example.audio.KeyboardLayout
+import com.example.audio.LfoDestination
+import com.example.audio.OscWaveform
 import com.example.audio.PadSoundType
 import com.example.audio.ReverbType
 import com.example.audio.SynthCatalog
+import com.example.audio.SynthDesignConfig
+import com.example.audio.SynthEngineMode
 import com.example.audio.VelocityCurve
+import com.example.audio.VoiceStealPolicy
 import com.example.ui.theme.SynthThemeMode
 import kotlinx.coroutines.flow.Flow
 import org.json.JSONArray
@@ -25,7 +31,15 @@ data class SynthSettings(
     val backgroundAudio: Boolean = true,
     val showKeyLabels: Boolean = true,
     val hapticFeedback: Boolean = true,
-    val language: String = "English"
+    val language: String = "English",
+    // Accessibility & system controls
+    val highContrast: Boolean = false,
+    val largeButtons: Boolean = false,
+    val leftHanded: Boolean = false,
+    val animationIntensity: Float = 1.0f,
+    val uiScale: Float = 1.0f,
+    val midiClockSync: Boolean = true,
+    val safeMode: Boolean = false
 )
 
 class SynthRepository(private val context: Context) {
@@ -38,6 +52,11 @@ class SynthRepository(private val context: Context) {
     val recentTones: Flow<List<String>> = dao.observeRecent()
     val midiMappings: Flow<List<MidiMappingEntity>> = dao.observeMidiMappings()
     val padPresets: Flow<List<PadPresetEntity>> = dao.observePadPresets()
+    val setlistEntries: Flow<List<SetlistEntryEntity>> = dao.observeSetlist()
+    val synthPatches: Flow<List<SynthPatchEntity>> = dao.observeSynthPatches()
+    val practiceRecords: Flow<List<PracticeRecordEntity>> = dao.observePracticeRecords()
+    val sequencerProjects: Flow<List<SequencerProjectEntity>> = dao.observeSequencerProjects()
+    val installedPacks: Flow<List<String>> = dao.observeInstalledPacks()
 
     val recordingsDir: File by lazy {
         File(context.filesDir, "recordings").apply { mkdirs() }
@@ -45,6 +64,10 @@ class SynthRepository(private val context: Context) {
 
     val samplesDir: File by lazy {
         File(context.filesDir, "custom_samples").apply { mkdirs() }
+    }
+
+    val backupsDir: File by lazy {
+        File(context.filesDir, "backups").apply { mkdirs() }
     }
 
     suspend fun savePreset(preset: UserPresetEntity): Long = dao.insertPreset(preset)
@@ -78,6 +101,50 @@ class SynthRepository(private val context: Context) {
 
     suspend fun saveMidiMapping(targetKey: String, label: String, ccNumber: Int) {
         dao.upsertMidiMapping(MidiMappingEntity(targetKey, label, ccNumber))
+    }
+
+    // Setlists
+    suspend fun saveSetlistEntry(entry: SetlistEntryEntity): Long = dao.insertSetlistEntry(entry)
+    suspend fun deleteSetlistEntry(id: Long) = dao.deleteSetlistEntry(id)
+
+    // Custom Synth Patches
+    suspend fun saveSynthPatch(name: String, config: SynthDesignConfig): Long {
+        return dao.insertSynthPatch(
+            SynthPatchEntity(
+                name = name,
+                engineMode = config.engineMode.name,
+                configJson = encodeSynthDesign(config)
+            )
+        )
+    }
+
+    suspend fun deleteSynthPatch(id: Long) = dao.deleteSynthPatch(id)
+
+    // Practice History
+    suspend fun savePracticeRecord(record: PracticeRecordEntity): Long = dao.insertPracticeRecord(record)
+    suspend fun clearPracticeRecords() = dao.clearPracticeRecords()
+
+    // Sequencer Projects
+    suspend fun saveSequencerProject(project: SequencerProjectEntity): Long =
+        dao.insertSequencerProject(project)
+
+    suspend fun deleteSequencerProject(id: Long) = dao.deleteSequencerProject(id)
+
+    fun saveCrashRecoverySnapshot(json: String) {
+        runCatching {
+            File(backupsDir, "autosave_recovery.json").writeText(json)
+        }
+    }
+
+    fun getLastBackupTimestamp(): Long {
+        val f = File(backupsDir, "autosave_recovery.json")
+        return if (f.exists()) f.lastModified() else 0L
+    }
+
+    // Expansion Sound Packs
+    suspend fun togglePackInstalled(packId: String, currentlyInstalled: Boolean) {
+        if (currentlyInstalled) dao.markPackRemoved(packId)
+        else dao.markPackInstalled(DownloadedPackEntity(packId))
     }
 
     suspend fun savePadPreset(name: String, pads: List<AudioPadItem>): Long {
@@ -138,7 +205,14 @@ class SynthRepository(private val context: Context) {
             backgroundAudio = prefs.getBoolean("bg_audio", true),
             showKeyLabels = prefs.getBoolean("show_labels", true),
             hapticFeedback = prefs.getBoolean("haptics", true),
-            language = prefs.getString("language", "English") ?: "English"
+            language = prefs.getString("language", "English") ?: "English",
+            highContrast = prefs.getBoolean("high_contrast", false),
+            largeButtons = prefs.getBoolean("large_buttons", false),
+            leftHanded = prefs.getBoolean("left_handed", false),
+            animationIntensity = prefs.getFloat("anim_intensity", 1.0f),
+            uiScale = prefs.getFloat("ui_scale", 1.0f),
+            midiClockSync = prefs.getBoolean("midi_clock_sync", true),
+            safeMode = prefs.getBoolean("safe_mode", false)
         )
     }
 
@@ -154,6 +228,13 @@ class SynthRepository(private val context: Context) {
             .putBoolean("show_labels", s.showKeyLabels)
             .putBoolean("haptics", s.hapticFeedback)
             .putString("language", s.language)
+            .putBoolean("high_contrast", s.highContrast)
+            .putBoolean("large_buttons", s.largeButtons)
+            .putBoolean("left_handed", s.leftHanded)
+            .putFloat("anim_intensity", s.animationIntensity)
+            .putFloat("ui_scale", s.uiScale)
+            .putBoolean("midi_clock_sync", s.midiClockSync)
+            .putBoolean("safe_mode", s.safeMode)
             .apply()
     }
 
@@ -166,6 +247,76 @@ class SynthRepository(private val context: Context) {
         val recBytes = recordingsDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
         val sampleBytes = samplesDir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
         return recBytes to sampleBytes
+    }
+
+    fun verifySampleIntegrity(): Pair<Int, Int> {
+        val files = samplesDir.listFiles()?.filter { it.isFile } ?: emptyList()
+        val valid = files.count { it.length() > 44L }
+        return valid to files.size
+    }
+
+    fun encodeSynthDesign(cfg: SynthDesignConfig): String = JSONObject().apply {
+        put("engineMode", cfg.engineMode.name)
+        put("osc1Waveform", cfg.osc1Waveform.name)
+        put("osc2Waveform", cfg.osc2Waveform.name)
+        put("osc2Mix", cfg.osc2Mix.toDouble())
+        put("osc2Semitone", cfg.osc2Semitone)
+        put("oscSync", cfg.oscSync)
+        put("ringMod", cfg.ringMod.toDouble())
+        put("fmDepth", cfg.fmDepth.toDouble())
+        put("fmRatio", cfg.fmRatio.toDouble())
+        put("wavetablePos", cfg.wavetablePos.toDouble())
+        put("grainDensity", cfg.grainDensity.toDouble())
+        put("unisonVoices", cfg.unisonVoices)
+        put("unisonDetune", cfg.unisonDetune.toDouble())
+        put("lfoRateHz", cfg.lfoRateHz.toDouble())
+        put("lfoDepth", cfg.lfoDepth.toDouble())
+        put("lfoDestination", cfg.lfoDestination.name)
+        put("filterEnvAmount", cfg.filterEnvAmount.toDouble())
+        put("keyReleaseNoise", cfg.keyReleaseNoise.toDouble())
+        put("pedalNoise", cfg.pedalNoise.toDouble())
+        put("roundRobinEnabled", cfg.roundRobinEnabled)
+        put("velocityCrossfade", cfg.velocityCrossfade)
+        put("voiceStealPolicy", cfg.voiceStealPolicy.name)
+        put("micCloseMix", cfg.micCloseMix.toDouble())
+        put("micRoomMix", cfg.micRoomMix.toDouble())
+    }.toString()
+
+    fun decodeSynthDesign(json: String): SynthDesignConfig = try {
+        val o = JSONObject(json)
+        SynthDesignConfig(
+            engineMode = runCatching { SynthEngineMode.valueOf(o.optString("engineMode")) }
+                .getOrDefault(SynthEngineMode.MULTI_SAMPLE),
+            osc1Waveform = runCatching { OscWaveform.valueOf(o.optString("osc1Waveform")) }
+                .getOrDefault(OscWaveform.SAW),
+            osc2Waveform = runCatching { OscWaveform.valueOf(o.optString("osc2Waveform")) }
+                .getOrDefault(OscWaveform.SQUARE),
+            osc2Mix = o.optDouble("osc2Mix", 0.35).toFloat(),
+            osc2Semitone = o.optInt("osc2Semitone", 0),
+            oscSync = o.optBoolean("oscSync", false),
+            ringMod = o.optDouble("ringMod", 0.0).toFloat(),
+            fmDepth = o.optDouble("fmDepth", 0.35).toFloat(),
+            fmRatio = o.optDouble("fmRatio", 2.0).toFloat(),
+            wavetablePos = o.optDouble("wavetablePos", 0.3).toFloat(),
+            grainDensity = o.optDouble("grainDensity", 0.5).toFloat(),
+            unisonVoices = o.optInt("unisonVoices", 1).coerceIn(1, 5),
+            unisonDetune = o.optDouble("unisonDetune", 0.16).toFloat(),
+            lfoRateHz = o.optDouble("lfoRateHz", 4.2).toFloat(),
+            lfoDepth = o.optDouble("lfoDepth", 0.0).toFloat(),
+            lfoDestination = runCatching { LfoDestination.valueOf(o.optString("lfoDestination")) }
+                .getOrDefault(LfoDestination.PITCH),
+            filterEnvAmount = o.optDouble("filterEnvAmount", 0.25).toFloat(),
+            keyReleaseNoise = o.optDouble("keyReleaseNoise", 0.18).toFloat(),
+            pedalNoise = o.optDouble("pedalNoise", 0.20).toFloat(),
+            roundRobinEnabled = o.optBoolean("roundRobinEnabled", true),
+            velocityCrossfade = o.optBoolean("velocityCrossfade", true),
+            voiceStealPolicy = runCatching { VoiceStealPolicy.valueOf(o.optString("voiceStealPolicy")) }
+                .getOrDefault(VoiceStealPolicy.OLDEST),
+            micCloseMix = o.optDouble("micCloseMix", 0.72).toFloat(),
+            micRoomMix = o.optDouble("micRoomMix", 0.35).toFloat()
+        )
+    } catch (_: Exception) {
+        SynthDesignConfig()
     }
 
     fun encodeEffects(fx: EffectsConfig): String = JSONObject().apply {
@@ -182,6 +333,7 @@ class SynthRepository(private val context: Context) {
         put("delayLevel", fx.delayLevel.toDouble())
         put("delayTimeMs", fx.delayTimeMs.toDouble())
         put("delayFeedback", fx.delayFeedback.toDouble())
+        put("delayMode", fx.delayMode.name)
         put("flangerLevel", fx.flangerLevel.toDouble())
         put("phaserLevel", fx.phaserLevel.toDouble())
         put("distortion", fx.distortion.toDouble())
@@ -195,6 +347,14 @@ class SynthRepository(private val context: Context) {
         put("tremoloDepth", fx.tremoloDepth.toDouble())
         put("masterVolume", fx.masterVolume.toDouble())
         put("expression", fx.expression.toDouble())
+        put("cabinetSim", fx.cabinetSim.toDouble())
+        put("autoWah", fx.autoWah.toDouble())
+        put("bitCrusher", fx.bitCrusher.toDouble())
+        put("lofiWear", fx.lofiWear.toDouble())
+        put("exciter", fx.exciter.toDouble())
+        put("transientPunch", fx.transientPunch.toDouble())
+        put("noiseGate", fx.noiseGate.toDouble())
+        put("limiterOn", fx.limiterOn)
     }.toString()
 
     fun decodeEffects(json: String): EffectsConfig = try {
@@ -213,6 +373,7 @@ class SynthRepository(private val context: Context) {
             delayLevel = o.optDouble("delayLevel", 0.08).toFloat(),
             delayTimeMs = o.optDouble("delayTimeMs", 320.0).toFloat(),
             delayFeedback = o.optDouble("delayFeedback", 0.32).toFloat(),
+            delayMode = runCatching { DelayMode.valueOf(o.optString("delayMode")) }.getOrDefault(DelayMode.STEREO),
             flangerLevel = o.optDouble("flangerLevel", 0.0).toFloat(),
             phaserLevel = o.optDouble("phaserLevel", 0.0).toFloat(),
             distortion = o.optDouble("distortion", 0.0).toFloat(),
@@ -225,7 +386,15 @@ class SynthRepository(private val context: Context) {
             vibratoDepth = o.optDouble("vibratoDepth", 0.0).toFloat(),
             tremoloDepth = o.optDouble("tremoloDepth", 0.0).toFloat(),
             masterVolume = o.optDouble("masterVolume", 0.82).toFloat(),
-            expression = o.optDouble("expression", 0.92).toFloat()
+            expression = o.optDouble("expression", 0.92).toFloat(),
+            cabinetSim = o.optDouble("cabinetSim", 0.0).toFloat(),
+            autoWah = o.optDouble("autoWah", 0.0).toFloat(),
+            bitCrusher = o.optDouble("bitCrusher", 0.0).toFloat(),
+            lofiWear = o.optDouble("lofiWear", 0.0).toFloat(),
+            exciter = o.optDouble("exciter", 0.0).toFloat(),
+            transientPunch = o.optDouble("transientPunch", 0.0).toFloat(),
+            noiseGate = o.optDouble("noiseGate", 0.0).toFloat(),
+            limiterOn = o.optBoolean("limiterOn", true)
         )
     } catch (_: Exception) {
         EffectsConfig()

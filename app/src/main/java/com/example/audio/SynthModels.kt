@@ -31,22 +31,82 @@ enum class SynthArchitecture {
     DRUM_KIT
 }
 
+// Section 22: Advanced Synth Engines
+enum class SynthEngineMode(val label: String, val shortLabel: String) {
+    MULTI_SAMPLE("Sample Engine", "SMP"),
+    VIRTUAL_ANALOG("Virtual Analog", "VA"),
+    FM("FM Synth", "FM"),
+    WAVETABLE("Wavetable", "WT"),
+    ADDITIVE("Additive", "ADD"),
+    SUBTRACTIVE("Subtractive", "SUB"),
+    GRANULAR("Granular", "GRN")
+}
+
+enum class OscWaveform(val label: String) {
+    SINE("Sine"),
+    SAW("Saw"),
+    SQUARE("Square"),
+    TRIANGLE("Tri"),
+    NOISE("Noise")
+}
+
+enum class LfoDestination(val label: String) {
+    OFF("Off"),
+    PITCH("Pitch"),
+    CUTOFF("Cutoff"),
+    AMP("Amp"),
+    PAN("Pan"),
+    RING("Ring")
+}
+
+enum class VoiceStealPolicy(val label: String) {
+    OLDEST("Oldest"),
+    QUIETEST("Quietest"),
+    LOWEST("Lowest")
+}
+
+enum class DelayMode(val label: String) {
+    STEREO("Stereo"),
+    PING_PONG("Ping-Pong"),
+    TAPE("Tape"),
+    MULTI_TAP("Multi-Tap")
+}
+
+enum class PerformanceSceneMode(val label: String, val description: String) {
+    LIVE_STAGE("Live Stage", "Punchy stage mix, bright EQ, quick splits"),
+    STUDIO("Studio", "Flat reference dynamics, wide stereo field"),
+    PRACTICE("Practice", "Warm tone, metronome ready, guide dots"),
+    WORSHIP("Worship", "Lush hall reverb, soft pad layer, swell"),
+    DJ("DJ Set", "Tight limiter, driving sub, stutter delay"),
+    BAND("Band", "Mid-forward cut through guitars & drums")
+}
+
+enum class SongSection(val label: String) {
+    INTRO("INTRO"),
+    MAIN_A("MAIN A"),
+    FILL("FILL"),
+    BREAK("BREAK"),
+    ENDING("ENDING")
+}
+
 enum class ReverbType(val label: String) {
     HALL("Hall"),
     ROOM("Room"),
-    PLATE("Plate")
+    PLATE("Plate"),
+    CONVOLUTION("Conv")
 }
 
 enum class FilterMode(val label: String) {
     LOW_PASS("LPF"),
-    HIGH_PASS("HPF")
+    HIGH_PASS("HPF"),
+    BAND_PASS("BPF")
 }
 
 enum class KeyboardLayout(val label: String, val keyCount: Int, val startMidi: Int) {
-    KEYS_49("49-Key", 49, 36), // C2 - C6
-    KEYS_61("61-Key", 61, 36), // C2 - C7
-    KEYS_76("76-Key", 76, 28), // E1 - G7
-    KEYS_88("88-Key", 88, 21)  // A0 - C8
+    KEYS_49("49-Key", 49, 36),
+    KEYS_61("61-Key", 61, 36),
+    KEYS_76("76-Key", 76, 28),
+    KEYS_88("88-Key", 88, 21)
 }
 
 enum class PlayMode(val label: String) {
@@ -87,53 +147,101 @@ enum class PresetCategory(val label: String) {
     CUSTOM("Custom")
 }
 
+data class SynthDesignConfig(
+    val engineMode: SynthEngineMode = SynthEngineMode.MULTI_SAMPLE,
+    val osc1Waveform: OscWaveform = OscWaveform.SAW,
+    val osc2Waveform: OscWaveform = OscWaveform.SQUARE,
+    val osc2Mix: Float = 0.35f,
+    val osc2Semitone: Int = 0,
+    val oscSync: Boolean = false,
+    val ringMod: Float = 0.0f,
+    val fmDepth: Float = 0.35f,
+    val fmRatio: Float = 2.0f,
+    val wavetablePos: Float = 0.3f,
+    val grainDensity: Float = 0.5f,
+    val unisonVoices: Int = 1,          // 1..5
+    val unisonDetune: Float = 0.16f,
+    val lfoRateHz: Float = 4.2f,
+    val lfoDepth: Float = 0.0f,
+    val lfoDestination: LfoDestination = LfoDestination.PITCH,
+    val filterEnvAmount: Float = 0.25f,
+    val keyReleaseNoise: Float = 0.18f, // Mechanical piano damper release
+    val pedalNoise: Float = 0.20f,
+    val roundRobinEnabled: Boolean = true,
+    val velocityCrossfade: Boolean = true,
+    val voiceStealPolicy: VoiceStealPolicy = VoiceStealPolicy.OLDEST,
+    val micCloseMix: Float = 0.72f,     // Close vs Room mic balance
+    val micRoomMix: Float = 0.35f
+)
+
+data class KeyboardZone(
+    val id: Int,
+    val name: String,
+    val startMidi: Int,
+    val endMidi: Int,
+    val toneId: String,
+    val volume: Float = 0.9f,
+    val transpose: Int = 0,
+    val midiChannel: Int = 0,
+    val enabled: Boolean = true
+)
+
 data class SynthTone(
     val id: String,
     val number: Int,
     val name: String,
     val category: ToneCategory,
     val arch: SynthArchitecture,
-    val brightness: Float = 0.7f,      // 0..1 harmonic tilt
-    val detune: Float = 0.08f,         // 0..1 ensemble spread
-    val fmIndex: Float = 0.35f,        // FM modulation depth / grit
-    val fmRatio: Float = 2.0f,         // FM carrier:mod ratio
-    val attack: Float = 0.01f,         // seconds
-    val decay: Float = 0.45f,          // seconds
-    val sustain: Float = 0.55f,        // 0..1
-    val release: Float = 0.38f,        // seconds
-    val vibratoRate: Float = 5.2f,     // Hz
-    val vibratoDepth: Float = 0.0f,    // 0..1
-    val noiseAmt: Float = 0.05f,       // hammer / breath / bow transient
+    val brightness: Float = 0.7f,
+    val detune: Float = 0.08f,
+    val fmIndex: Float = 0.35f,
+    val fmRatio: Float = 2.0f,
+    val attack: Float = 0.01f,
+    val decay: Float = 0.45f,
+    val sustain: Float = 0.55f,
+    val release: Float = 0.38f,
+    val vibratoRate: Float = 5.2f,
+    val vibratoDepth: Float = 0.0f,
+    val noiseAmt: Float = 0.05f,
     val isFavoriteDefault: Boolean = false
 )
 
 data class EffectsConfig(
-    val cutoff: Float = 0.88f,         // 0..1 (maps to 120Hz..16kHz)
-    val resonance: Float = 0.14f,      // 0..0.95
+    val cutoff: Float = 0.88f,
+    val resonance: Float = 0.14f,
     val filterMode: FilterMode = FilterMode.LOW_PASS,
-    val attackOffset: Float = 0.0f,    // -0.4..1.5 sec
-    val decayOffset: Float = 0.0f,     // -0.4..1.5 sec
-    val sustainLevel: Float = 0.65f,   // 0..1
-    val releaseOffset: Float = 0.0f,   // -0.3..2.0 sec
-    val reverbLevel: Float = 0.28f,    // 0..1
+    val attackOffset: Float = 0.0f,
+    val decayOffset: Float = 0.0f,
+    val sustainLevel: Float = 0.65f,
+    val releaseOffset: Float = 0.0f,
+    val reverbLevel: Float = 0.28f,
     val reverbType: ReverbType = ReverbType.HALL,
-    val chorusLevel: Float = 0.18f,    // 0..1
-    val delayLevel: Float = 0.08f,     // 0..1
-    val delayTimeMs: Float = 320f,     // 60..800 ms
-    val delayFeedback: Float = 0.32f,  // 0..0.85
-    val flangerLevel: Float = 0.0f,    // 0..1
-    val phaserLevel: Float = 0.0f,     // 0..1
-    val distortion: Float = 0.0f,      // 0..1
-    val compressor: Float = 0.25f,     // 0..1
-    val eqLow: Float = 0.5f,           // 0..1 (-6..+6 dB)
-    val eqMid: Float = 0.5f,           // 0..1
-    val eqHigh: Float = 0.55f,         // 0..1
-    val stereoWidth: Float = 0.72f,    // 0..1
-    val pitchShiftSemis: Int = 0,      // -12..+12
-    val vibratoDepth: Float = 0.0f,    // 0..1
-    val tremoloDepth: Float = 0.0f,    // 0..1
-    val masterVolume: Float = 0.82f,   // 0..1
-    val expression: Float = 0.92f      // 0..1
+    val chorusLevel: Float = 0.18f,
+    val delayLevel: Float = 0.08f,
+    val delayMode: DelayMode = DelayMode.PING_PONG,
+    val delayTimeMs: Float = 320f,
+    val delayFeedback: Float = 0.32f,
+    val flangerLevel: Float = 0.0f,
+    val phaserLevel: Float = 0.0f,
+    val distortion: Float = 0.0f,
+    val cabinetSim: Float = 0.0f,
+    val autoWah: Float = 0.0f,
+    val bitCrusher: Float = 0.0f,
+    val lofiWear: Float = 0.0f,
+    val exciter: Float = 0.12f,
+    val transientPunch: Float = 0.15f,
+    val noiseGate: Float = 0.0f,
+    val compressor: Float = 0.25f,
+    val limiterOn: Boolean = true,
+    val eqLow: Float = 0.5f,
+    val eqMid: Float = 0.5f,
+    val eqHigh: Float = 0.55f,
+    val stereoWidth: Float = 0.72f,
+    val pitchShiftSemis: Int = 0,
+    val vibratoDepth: Float = 0.0f,
+    val tremoloDepth: Float = 0.0f,
+    val masterVolume: Float = 0.82f,
+    val expression: Float = 0.92f
 )
 
 enum class PadSoundType(val label: String, val baseFreq: Float, val isPercussion: Boolean) {
@@ -163,13 +271,15 @@ data class AudioPadItem(
     val pitchSemi: Int = 0,
     val isLoop: Boolean = false,
     val fxSend: Float = 0.25f,
-    val colorGroup: Int = 0 // 0=red, 1=cyan, 2=amber, 3=emerald
+    val colorGroup: Int = 0
 )
 
 data class DrumTrackRow(
     val name: String,
     val soundType: PadSoundType,
-    val steps: List<Boolean>
+    val steps: List<Boolean>,
+    val muted: Boolean = false,
+    val solo: Boolean = false
 )
 
 data class RhythmPattern(
@@ -179,6 +289,15 @@ data class RhythmPattern(
     val bpm: Int,
     val timeSignature: String,
     val tracks: List<DrumTrackRow>
+)
+
+data class PianoRollNote(
+    val id: Long,
+    val midi: Int,
+    val startStep: Int,    // 0..15
+    val lengthSteps: Int,  // 1..8
+    val velocity: Float = 0.82f,
+    val trackIndex: Int = 0
 )
 
 data class FactoryPreset(
@@ -192,6 +311,38 @@ data class FactoryPreset(
     val octaveShift: Int,
     val transpose: Int,
     val effects: EffectsConfig
+)
+
+data class PianoLesson(
+    val id: String,
+    val title: String,
+    val level: String,      // Beginner, Intermediate, Advanced
+    val hand: String,       // Right, Left, Both
+    val focus: String,      // Notes, Chords, Rhythm, Sight-Reading
+    val bpm: Int,
+    val targetNotes: List<Int>
+)
+
+data class SoundPackInfo(
+    val id: String,
+    val name: String,
+    val sizeMb: Int,
+    val tonesCount: Int,
+    val description: String,
+    val sampleToneId: String,
+    val isCoreBundled: Boolean = true
+)
+
+data class AudioTelemetry(
+    val peakL: Float = 0f,
+    val peakR: Float = 0f,
+    val rms: Float = 0f,
+    val correlation: Float = 1f,
+    val cpuLoadPct: Float = 0f,
+    val activeVoices: Int = 0,
+    val lastFreqHz: Float = 0f,
+    val scopeSamples: FloatArray = FloatArray(128),
+    val spectrumBands: FloatArray = FloatArray(24)
 )
 
 object SynthCatalog {
@@ -286,6 +437,12 @@ object SynthCatalog {
     }
 
     fun findById(id: String): SynthTone = tones.firstOrNull { it.id == id } ?: tones.first()
+
+    val defaultZones: List<KeyboardZone> = listOf(
+        KeyboardZone(0, "Bass / Lower", 21, 52, "oth_bass", 0.88f, 0, 0, true),
+        KeyboardZone(1, "Keys / Main", 53, 83, "pno_grand", 0.95f, 0, 0, true),
+        KeyboardZone(2, "Lead / Upper", 84, 108, "syn_lead", 0.82f, 0, 1, true)
+    )
 
     val defaultPads: List<AudioPadItem> = listOf(
         AudioPadItem(0, "KICK 808", PadSoundType.KICK_808, colorGroup = 0),
@@ -405,5 +562,32 @@ object SynthCatalog {
         FactoryPreset("fp_jazz", "Midnight Rhodes", PresetCategory.JAZZ, "ep_rhodes", "oth_bass", PlayMode.SPLIT, 52, 0, 0, EffectsConfig(reverbLevel = 0.28f, reverbType = ReverbType.ROOM, tremoloDepth = 0.24f, chorusLevel = 0.22f)),
         FactoryPreset("fp_rock", "Arena Drive Organ", PresetCategory.ROCK, "org_rock", "syn_lead", PlayMode.SINGLE, 60, 0, 0, EffectsConfig(distortion = 0.32f, reverbLevel = 0.26f, chorusLevel = 0.28f, eqMid = 0.68f)),
         FactoryPreset("fp_dance", "Night Club Anthem", PresetCategory.DANCE, "syn_edm", "ep_dx", PlayMode.DUAL, 55, 0, 0, EffectsConfig(delayLevel = 0.30f, compressor = 0.55f, resonance = 0.28f, cutoff = 0.92f))
+    )
+
+    val lessons: List<PianoLesson> = listOf(
+        PianoLesson("les_cmaj", "C Major Scale Ascend", "Beginner", "Right", "Notes", 84, listOf(60, 62, 64, 65, 67, 69, 71, 72)),
+        PianoLesson("les_triads", "Primary Major Triads", "Beginner", "Both", "Chords", 78, listOf(60, 64, 67, 65, 69, 72, 67, 71, 74)),
+        PianoLesson("les_left_bass", "Left-Hand Fifths", "Beginner", "Left", "Rhythm", 88, listOf(48, 55, 53, 60, 55, 62, 48, 55)),
+        PianoLesson("les_pop4", "I–V–vi–IV Progression", "Intermediate", "Both", "Chords", 96, listOf(60, 64, 67, 55, 59, 62, 57, 60, 64, 53, 57, 60)),
+        PianoLesson("les_yaman", "Raga Yaman Aroha", "Intermediate", "Right", "Sight-Reading", 92, listOf(59, 62, 64, 66, 67, 69, 71, 72)),
+        PianoLesson("les_jazz251", "Jazz ii–V–I Voicings", "Advanced", "Both", "Chords", 104, listOf(62, 65, 69, 72, 67, 71, 74, 77, 60, 64, 67, 71)),
+        PianoLesson("les_arp_hanon", "Velocity Arpeggio Run", "Advanced", "Right", "Rhythm", 112, listOf(60, 64, 67, 72, 67, 64, 60, 62, 65, 69, 74, 69))
+    )
+
+    val soundPacks: List<SoundPackInfo> = listOf(
+        SoundPackInfo("pk_concert", "Concert Grand Collection", 42, 9, "Close/room stereo pianos with key-release damper modeling.", "pno_concert"),
+        SoundPackInfo("pk_ep", "Vintage Electric Piano", 28, 6, "Tine Rhodes, Wurlitzer bark, and FM DX ballad keys.", "ep_rhodes"),
+        SoundPackInfo("pk_organ", "Professional Organ", 19, 7, "9-drawbar rotary, church pipe, rock drive & gospel organs.", "org_hammond"),
+        SoundPackInfo("pk_cinema", "Cinematic Orchestra", 54, 8, "Wide ensemble strings, solo cello, violin & pizzicato.", "str_cinema"),
+        SoundPackInfo("pk_indian", "Indian Instrument Pack", 36, 9, "Harmonium, Sitar, Santoor, Bansuri, Shehnai, Tabla & Tanpura.", "ind_sitar"),
+        SoundPackInfo("pk_bollywood", "Bollywood Keyboard Pack", 24, 6, "Film strings, lead reeds, dhol percussion & stage layers.", "ind_strings"),
+        SoundPackInfo("pk_worship", "Worship Keyboard Pack", 31, 6, "Warm felt pianos, shimmer pads & cathedral hall tails.", "pno_soft"),
+        SoundPackInfo("pk_synthwave", "Synthwave Collection", 22, 5, "Analog brass, arpeggiator pulses & vintage poly leads.", "syn_vintage"),
+        SoundPackInfo("pk_edm", "EDM Synth Collection", 26, 6, "Hyper supersaws, punchy basses & festival anthems.", "syn_supersaw"),
+        SoundPackInfo("pk_analog", "Vintage Analog Pack", 18, 5, "Raw VA oscillators, warm detuned stacks & sub layers.", "syn_analog"),
+        SoundPackInfo("pk_drums", "Professional Drum Pack", 16, 4, "808 kicks, crispy snares, world percussion & cymbals.", "oth_drums"),
+        SoundPackInfo("pk_world", "World Music Collection", 29, 6, "Acoustic/nylon guitars, flutes, clarinet & world drums.", "oth_aguitar"),
+        SoundPackInfo("pk_ambient", "Ambient Sound Collection", 34, 5, "Evolving drones, choral formants & shimmering textures.", "syn_ambient"),
+        SoundPackInfo("pk_acoustic", "Acoustic Instrument Pack", 27, 7, "Solo winds, brass ensemble, saxophone & plucked guitars.", "oth_sax")
     )
 }

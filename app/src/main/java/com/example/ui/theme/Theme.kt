@@ -11,8 +11,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 enum class SynthThemeMode(val displayName: String) {
-    CRIMSON_STAGE("Crimson Stage"),
-    OBSIDIAN_PRO("Obsidian Pro"),
+    CRIMSON_STAGE("Red Stage"),
+    OBSIDIAN_PRO("Black Studio"),
+    SILVER_WORKSTATION("Silver Work"),
     VINTAGE_AMBER("Vintage Amber")
 }
 
@@ -56,6 +57,20 @@ private val ObsidianChassis = SynthChassisColors(
     secondaryLed = LedGreenOn,
     panelSurface = ChassisCharcoal,
     panelBorder = MetalBezel
+)
+
+private val SilverChassis = SynthChassisColors(
+    chassisTop = Color(0xFF6B727A),
+    chassisMid = Color(0xFF4B525A),
+    chassisBottom = Color(0xFF2E3339),
+    chassisBevel = Color(0xFFB0B8C2),
+    lcdBg = Color(0xFF0A1A26),
+    lcdText = Color(0xFF7BE7FF),
+    lcdTextDim = Color(0xFF3A7B8F),
+    accentLed = Color(0xFFFF4D5E),
+    secondaryLed = Color(0xFF3CE89E),
+    panelSurface = Color(0xFF23282E),
+    panelBorder = Color(0xFF5C6570)
 )
 
 private val VintageChassisColors = SynthChassisColors(
@@ -109,6 +124,16 @@ private val ObsidianColorScheme = CrimsonColorScheme.copy(
     secondaryContainer = Color(0xFF123022)
 )
 
+private val SilverColorScheme = CrimsonColorScheme.copy(
+    primary = Color(0xFF4BA3E3),
+    primaryContainer = Color(0xFF1E3A52),
+    secondary = Color(0xFF3CE89E),
+    background = Color(0xFF12161A),
+    surface = Color(0xFF1B2026),
+    surfaceVariant = Color(0xFF23282E),
+    outline = Color(0xFF6B727A)
+)
+
 private val VintageColorScheme = CrimsonColorScheme.copy(
     primary = VintageAmberPrimary,
     primaryContainer = Color(0xFF472C0E),
@@ -117,6 +142,24 @@ private val VintageColorScheme = CrimsonColorScheme.copy(
     background = VintageAmberDeep,
     surface = Color(0xFF1F1610),
     surfaceVariant = VintageAmberChassis
+)
+
+private val HighContrastColorScheme = darkColorScheme(
+    primary = Color(0xFFFFD400),
+    onPrimary = Color.Black,
+    primaryContainer = Color(0xFF3D3400),
+    onPrimaryContainer = Color.White,
+    secondary = Color(0xFF00F0FF),
+    onSecondary = Color.Black,
+    background = Color.Black,
+    onBackground = Color.White,
+    surface = Color(0xFF0B0B0B),
+    onSurface = Color.White,
+    surfaceVariant = Color(0xFF181818),
+    onSurfaceVariant = Color(0xFFEEEEEE),
+    outline = Color.White,
+    error = Color(0xFFFF4040),
+    onError = Color.Black
 )
 
 private val SynthShapes = Shapes(
@@ -129,17 +172,32 @@ private val SynthShapes = Shapes(
 @Composable
 fun RedStageXTheme(
     themeMode: SynthThemeMode = SynthThemeMode.CRIMSON_STAGE,
+    highContrast: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = when (themeMode) {
-        SynthThemeMode.CRIMSON_STAGE -> CrimsonColorScheme
-        SynthThemeMode.OBSIDIAN_PRO -> ObsidianColorScheme
-        SynthThemeMode.VINTAGE_AMBER -> VintageColorScheme
+    val colorScheme = if (highContrast) {
+        HighContrastColorScheme
+    } else {
+        when (themeMode) {
+            SynthThemeMode.CRIMSON_STAGE -> CrimsonColorScheme
+            SynthThemeMode.OBSIDIAN_PRO -> ObsidianColorScheme
+            SynthThemeMode.SILVER_WORKSTATION -> SilverColorScheme
+            SynthThemeMode.VINTAGE_AMBER -> VintageColorScheme
+        }
     }
-    val chassis = when (themeMode) {
-        SynthThemeMode.CRIMSON_STAGE -> CrimsonChassis
-        SynthThemeMode.OBSIDIAN_PRO -> ObsidianChassis
-        SynthThemeMode.VINTAGE_AMBER -> VintageChassisColors
+    val chassis = when {
+        highContrast -> ObsidianChassis.copy(
+            lcdBg = Color.Black,
+            lcdText = Color(0xFFFFFF00),
+            lcdTextDim = Color(0xFF00F0FF),
+            accentLed = Color(0xFFFFFF00),
+            secondaryLed = Color(0xFF00F0FF),
+            panelBorder = Color.White
+        )
+        themeMode == SynthThemeMode.CRIMSON_STAGE -> CrimsonChassis
+        themeMode == SynthThemeMode.OBSIDIAN_PRO -> ObsidianChassis
+        themeMode == SynthThemeMode.SILVER_WORKSTATION -> SilverChassis
+        else -> VintageChassisColors
     }
 
     CompositionLocalProvider(LocalSynthChassis provides chassis) {

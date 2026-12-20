@@ -55,7 +55,7 @@ data class RecentToneEntity(
 
 @Entity(tableName = "midi_mappings")
 data class MidiMappingEntity(
-    @PrimaryKey val targetKey: String, // e.g., "cutoff", "resonance", "reverb"
+    @PrimaryKey val targetKey: String,
     val label: String,
     val ccNumber: Int
 )
@@ -66,6 +66,58 @@ data class PadPresetEntity(
     val name: String,
     val padsJson: String,
     val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "setlist_entries")
+data class SetlistEntryEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val title: String,
+    val presetId: String,
+    val toneId: String,
+    val bpm: Int,
+    val keySignature: String,
+    val sceneMode: String,
+    val notes: String,
+    val sortOrder: Int = 0,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "synth_patches")
+data class SynthPatchEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val engineMode: String,
+    val configJson: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "practice_records")
+data class PracticeRecordEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val lessonId: String,
+    val title: String,
+    val scorePct: Int,
+    val accuracyPct: Int,
+    val durationSec: Int,
+    val completedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "sequencer_projects")
+data class SequencerProjectEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val bpm: Int,
+    val timeSignature: String,
+    val folder: String,
+    val dataJson: String,
+    val isFavorite: Boolean = false,
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "downloaded_packs")
+data class DownloadedPackEntity(
+    @PrimaryKey val packId: String,
+    val installedAt: Long = System.currentTimeMillis()
 )
 
 @Dao
@@ -123,6 +175,56 @@ interface SynthDao {
 
     @Query("DELETE FROM pad_presets WHERE id = :id")
     suspend fun deletePadPreset(id: Long)
+
+    // Setlists
+    @Query("SELECT * FROM setlist_entries ORDER BY sortOrder ASC, createdAt DESC")
+    fun observeSetlist(): Flow<List<SetlistEntryEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSetlistEntry(entry: SetlistEntryEntity): Long
+
+    @Query("DELETE FROM setlist_entries WHERE id = :id")
+    suspend fun deleteSetlistEntry(id: Long)
+
+    // Synth Patches
+    @Query("SELECT * FROM synth_patches ORDER BY createdAt DESC")
+    fun observeSynthPatches(): Flow<List<SynthPatchEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSynthPatch(patch: SynthPatchEntity): Long
+
+    @Query("DELETE FROM synth_patches WHERE id = :id")
+    suspend fun deleteSynthPatch(id: Long)
+
+    // Practice History
+    @Query("SELECT * FROM practice_records ORDER BY completedAt DESC LIMIT 50")
+    fun observePracticeRecords(): Flow<List<PracticeRecordEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPracticeRecord(record: PracticeRecordEntity): Long
+
+    @Query("DELETE FROM practice_records")
+    suspend fun clearPracticeRecords()
+
+    // Sequencer Projects
+    @Query("SELECT * FROM sequencer_projects ORDER BY updatedAt DESC")
+    fun observeSequencerProjects(): Flow<List<SequencerProjectEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSequencerProject(project: SequencerProjectEntity): Long
+
+    @Query("DELETE FROM sequencer_projects WHERE id = :id")
+    suspend fun deleteSequencerProject(id: Long)
+
+    // Expansion Sound Packs
+    @Query("SELECT packId FROM downloaded_packs ORDER BY installedAt DESC")
+    fun observeInstalledPacks(): Flow<List<String>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun markPackInstalled(item: DownloadedPackEntity)
+
+    @Query("DELETE FROM downloaded_packs WHERE packId = :packId")
+    suspend fun markPackRemoved(packId: String)
 }
 
 @Database(
@@ -132,9 +234,14 @@ interface SynthDao {
         FavoriteToneEntity::class,
         RecentToneEntity::class,
         MidiMappingEntity::class,
-        PadPresetEntity::class
+        PadPresetEntity::class,
+        SetlistEntryEntity::class,
+        SynthPatchEntity::class,
+        PracticeRecordEntity::class,
+        SequencerProjectEntity::class,
+        DownloadedPackEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class SynthDatabase : RoomDatabase() {
