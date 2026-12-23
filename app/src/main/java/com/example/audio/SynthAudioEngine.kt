@@ -62,6 +62,11 @@ class SynthAudioEngine(
     @Volatile var drumVolume: Float = 0.90f
     @Volatile var bassVolume: Float = 0.85f
     @Volatile var accompVolume: Float = 0.72f
+    @Volatile var studioKeysGain: Float = 1.0f
+    @Volatile var studioLayerGain: Float = 1.0f
+    @Volatile var studioDrumsGain: Float = 1.0f
+    @Volatile var studioOverdubGain: Float = 1.0f
+    @Volatile var focusDuckGain: Float = 1.0f
 
     @Volatile private var effects = EffectsConfig()
     @Volatile private var synthDesign = SynthDesignConfig()
@@ -708,7 +713,7 @@ class SynthAudioEngine(
         val fx = effects
         val sd = synthDesign
         val bendRatio = 2.0.pow(pitchBendSemis / 12.0).toFloat()
-        val masterGain = (fx.masterVolume * fx.expression).coerceIn(0f, 1.25f)
+        val masterGain = (fx.masterVolume * fx.expression * focusDuckGain).coerceIn(0f, 1.25f)
         val vibGlobal = (fx.vibratoDepth + modWheel * 0.5f + aftertouch * 0.3f).coerceIn(0f, 1f)
 
         // Filter coefficients (Chamberlin SVF)
@@ -906,7 +911,11 @@ class SynthAudioEngine(
                     val effPan = (v.pan + panMod).coerceIn(-0.9f, 0.9f)
 
                     val micColor = (sd.micCloseMix * 0.7f + sd.micRoomMix * 0.3f).coerceIn(0.4f, 1.2f)
-                    val chGain = if (v.isKeyboardVoice) keyboardVolume.coerceIn(0f, 1.3f) else 1.0f
+                    val chGain = if (v.isKeyboardVoice) {
+                        (keyboardVolume * studioKeysGain).coerceIn(0f, 1.3f)
+                    } else {
+                        (studioLayerGain * accompVolume).coerceIn(0f, 1.3f)
+                    }
                     val outSample = (v.lpState + damper) * v.env * v.noteGain * 0.34f * ampMod * micColor * chGain
 
                     sumL += outSample * (1f - effPan * 0.5f * width)
@@ -915,7 +924,7 @@ class SynthAudioEngine(
                 }
 
                 // Percussion / Pads
-                val dVol = drumVolume.coerceIn(0f, 1.3f)
+                val dVol = (drumVolume * studioDrumsGain).coerceIn(0f, 1.3f)
                 for (pv in percVoices) {
                     if (!pv.active) continue
                     val pSig = synthesizePercSample(pv, invSr)
@@ -1324,9 +1333,14 @@ class SynthAudioEngine(
                 tanh(stack * (1.3f + v.clickEnv * 1.2f)) * 0.85f + nextNoise() * v.clickEnv * 0.22f
             }
             SynthArchitecture.CLAVINET -> {
-                val pulse = if (p1 < 0.22f) 0.9f else -0.35f
-                val bite = (p2 * 2f - 1f) * 0.45f * t.brightness + sin(TWO_PI * p1 * 3f) * 0.28f
-                tanh((pulse + bite) * (1.1f + vel * 0.8f)) * 0.55f + nextNoise() * v.clickEnv * 0.24f
+                if (t.id == "pno_harpsichord") {
+                    val pluck = (p1 * 2f - 1f) * 0.36f + sin(TWO_PI * p1 * 2f) * 0.28f + sin(TWO_PI * p1 * 3f) * 0.20f + sin(TWO_PI * p1 * 4f) * 0.14f
+                    pluck * 0.72f + nextNoise() * v.clickEnv * 0.22f
+                } else {
+                    val pulse = if (p1 < 0.22f) 0.9f else -0.35f
+                    val bite = (p2 * 2f - 1f) * 0.45f * t.brightness + sin(TWO_PI * p1 * 3f) * 0.28f
+                    tanh((pulse + bite) * (1.1f + vel * 0.8f)) * 0.55f + nextNoise() * v.clickEnv * 0.24f
+                }
             }
         }
     }

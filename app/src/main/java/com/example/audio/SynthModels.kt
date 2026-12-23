@@ -387,16 +387,19 @@ object SynthCatalog {
             add(SynthTone(id, idx++, name, cat, arch, b, d, fm, fr, a, dc, s, r, vr, vd, n, fav))
         }
 
-        // PIANO (9)
+        // PIANO (12)
         p("pno_grand", "Grand Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.68f, 0.05f, 0.28f, 2f, 0.004f, 1.35f, 0.20f, 0.42f, 4.5f, 0f, 0.14f, fav = true)
         p("pno_concert", "Concert Grand", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.74f, 0.07f, 0.30f, 2f, 0.005f, 1.75f, 0.24f, 0.58f, 4.5f, 0f, 0.16f, fav = true)
         p("pno_studio", "Studio Grand", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.64f, 0.04f, 0.22f, 2f, 0.004f, 1.25f, 0.18f, 0.35f, 4.5f, 0f, 0.11f)
+        p("pno_digital", "Digital Piano", ToneCategory.PIANO, SynthArchitecture.FM_EPIANO, 0.80f, 0.06f, 0.44f, 3.0f, 0.003f, 1.35f, 0.24f, 0.44f, 4.8f, 0.02f, 0.06f)
+        p("pno_warm", "Warm Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.44f, 0.05f, 0.18f, 2f, 0.010f, 1.55f, 0.22f, 0.54f, 4.5f, 0f, 0.07f)
         p("pno_bright", "Bright Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.90f, 0.06f, 0.42f, 3f, 0.003f, 1.15f, 0.22f, 0.34f, 4.5f, 0f, 0.18f)
         p("pno_soft", "Soft Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.38f, 0.03f, 0.14f, 2f, 0.014f, 1.50f, 0.16f, 0.52f, 4.5f, 0f, 0.08f)
         p("pno_egrand", "Electric Grand", ToneCategory.PIANO, SynthArchitecture.FM_EPIANO, 0.72f, 0.09f, 0.50f, 2f, 0.004f, 1.10f, 0.26f, 0.42f, 4.8f, 0.04f, 0.10f)
         p("pno_upright", "Upright Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.58f, 0.12f, 0.25f, 2f, 0.005f, 0.98f, 0.14f, 0.30f, 4.5f, 0f, 0.16f)
         p("pno_honky", "Honky Tonk", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.78f, 0.42f, 0.35f, 2f, 0.003f, 1.05f, 0.18f, 0.28f, 4.5f, 0f, 0.18f)
         p("pno_vintage", "Vintage Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.50f, 0.18f, 0.30f, 2f, 0.007f, 1.15f, 0.16f, 0.38f, 4.5f, 0.03f, 0.15f)
+        p("pno_harpsichord", "Harpsichord", ToneCategory.PIANO, SynthArchitecture.CLAVINET, 0.94f, 0.05f, 0.64f, 4f, 0.001f, 0.95f, 0.10f, 0.22f, 4.0f, 0f, 0.18f)
 
         // ELECTRIC PIANO (6)
         p("ep_rhodes", "Rhodes Stage", ToneCategory.E_PIANO, SynthArchitecture.FM_EPIANO, 0.56f, 0.06f, 0.42f, 3.0f, 0.006f, 1.35f, 0.30f, 0.45f, 4.2f, 0.08f, 0.06f, fav = true)
@@ -616,5 +619,266 @@ object SynthCatalog {
         SoundPackInfo("pk_world", "World Music Collection", 29, 6, "Acoustic/nylon guitars, flutes, clarinet & world drums.", "oth_aguitar"),
         SoundPackInfo("pk_ambient", "Ambient Sound Collection", 34, 5, "Evolving drones, choral formants & shimmering textures.", "syn_ambient"),
         SoundPackInfo("pk_acoustic", "Acoustic Instrument Pack", 27, 7, "Solo winds, brass ensemble, saxophone & plucked guitars.", "oth_sax")
+    )
+}
+
+enum class HandMode(val label: String, val shortLabel: String) {
+    BOTH("Both Hands", "BOTH"),
+    LEFT_HAND("Left Hand", "L-HAND"),
+    RIGHT_HAND("Right Hand", "R-HAND")
+}
+
+enum class KeyboardShortcutAction(val label: String, val shortLabel: String) {
+    TOGGLE_RHYTHM("Toggle Rhythm", "BEAT"),
+    TOGGLE_SUSTAIN("Toggle Sustain", "SUS"),
+    TOGGLE_SPLIT("Toggle Split", "SPLIT"),
+    TOGGLE_DUAL("Toggle Dual", "DUAL"),
+    OCTAVE_RESET("Octave Reset", "OCT=0"),
+    PANIC("All Notes Off", "PANIC"),
+    SYNC_START("Sync Start", "SYNC"),
+    ACCOMP("Auto Accomp", "ACCOMP"),
+    METRONOME("Metronome", "CLICK")
+}
+
+data class TrackMixerState(
+    val id: Int,
+    val name: String,
+    val volume: Float = 1.0f,
+    val muted: Boolean = false,
+    val solo: Boolean = false
+)
+
+data class SongNote(
+    val midi: Int,
+    val startMs: Long,
+    val durationMs: Long,
+    val velocity: Float = 0.82f,
+    val hand: Int = 0 // 0 = Right, 1 = Left
+)
+
+data class SongItem(
+    val id: String,
+    val title: String,
+    val composer: String,
+    val genre: String,
+    val bpm: Int,
+    val difficulty: String,
+    val notes: List<SongNote>,
+    val isCustomImported: Boolean = false
+)
+
+data class ProgressionPreset(
+    val id: String,
+    val name: String,
+    val style: String,
+    val numerals: String,
+    val degrees: List<Pair<Int, List<Int>>> // semitone offset from root, chord intervals
+)
+
+object SongCatalog {
+    private fun seq(bpm: Int, entries: List<Triple<Int, Float, Float>>, hand: Int = 0): List<SongNote> {
+        val beatMs = 60_000f / bpm.coerceIn(40, 220)
+        return entries.map { (midi, startBeat, durBeats) ->
+            SongNote(
+                midi = midi,
+                startMs = (startBeat * beatMs).toLong(),
+                durationMs = (durBeats * beatMs).toLong().coerceAtLeast(120L),
+                velocity = if (hand == 1) 0.72f else 0.85f,
+                hand = hand
+            )
+        }
+    }
+
+    val builtInSongs: List<SongItem> = listOf(
+        SongItem(
+            id = "song_ode_joy",
+            title = "Ode to Joy Theme",
+            composer = "L. van Beethoven",
+            genre = "Classical",
+            bpm = 108,
+            difficulty = "Beginner",
+            notes = (
+                seq(108, listOf(
+                    Triple(64, 0f, 0.9f), Triple(64, 1f, 0.9f), Triple(65, 2f, 0.9f), Triple(67, 3f, 0.9f),
+                    Triple(67, 4f, 0.9f), Triple(65, 5f, 0.9f), Triple(64, 6f, 0.9f), Triple(62, 7f, 0.9f),
+                    Triple(60, 8f, 0.9f), Triple(60, 9f, 0.9f), Triple(62, 10f, 0.9f), Triple(64, 11f, 0.9f),
+                    Triple(64, 12f, 1.4f), Triple(62, 13.5f, 0.45f), Triple(62, 14f, 1.8f)
+                ), hand = 0) +
+                seq(108, listOf(
+                    Triple(48, 0f, 3.8f), Triple(55, 4f, 3.8f), Triple(48, 8f, 3.8f), Triple(55, 12f, 3.8f)
+                ), hand = 1)
+            ).sortedBy { it.startMs }
+        ),
+        SongItem(
+            id = "song_fur_elise",
+            title = "Fur Elise (Motif)",
+            composer = "L. van Beethoven",
+            genre = "Classical",
+            bpm = 112,
+            difficulty = "Intermediate",
+            notes = (
+                seq(112, listOf(
+                    Triple(76, 0f, 0.48f), Triple(75, 0.5f, 0.48f), Triple(76, 1f, 0.48f), Triple(75, 1.5f, 0.48f),
+                    Triple(76, 2f, 0.48f), Triple(71, 2.5f, 0.48f), Triple(74, 3f, 0.48f), Triple(72, 3.5f, 0.48f),
+                    Triple(69, 4f, 1.4f), Triple(60, 5.5f, 0.48f), Triple(64, 6f, 0.48f), Triple(69, 6.5f, 0.48f),
+                    Triple(71, 7f, 1.4f), Triple(64, 8.5f, 0.48f), Triple(68, 9f, 0.48f), Triple(71, 9.5f, 0.48f),
+                    Triple(72, 10f, 1.8f)
+                ), hand = 0) +
+                seq(112, listOf(
+                    Triple(45, 4f, 0.5f), Triple(52, 4.5f, 0.5f), Triple(57, 5f, 0.8f),
+                    Triple(40, 7f, 0.5f), Triple(52, 7.5f, 0.5f), Triple(56, 8f, 0.8f),
+                    Triple(45, 10f, 0.5f), Triple(52, 10.5f, 0.5f), Triple(57, 11f, 1.2f)
+                ), hand = 1)
+            ).sortedBy { it.startMs }
+        ),
+        SongItem(
+            id = "song_canon_c",
+            title = "Canon in C Arpeggio",
+            composer = "J. Pachelbel",
+            genre = "Baroque",
+            bpm = 88,
+            difficulty = "Intermediate",
+            notes = (
+                seq(88, listOf(
+                    Triple(64, 0f, 1.8f), Triple(62, 2f, 1.8f), Triple(60, 4f, 1.8f), Triple(59, 6f, 1.8f),
+                    Triple(57, 8f, 1.8f), Triple(55, 10f, 1.8f), Triple(57, 12f, 1.8f), Triple(59, 14f, 1.8f)
+                ), hand = 0) +
+                seq(88, listOf(
+                    Triple(48, 0f, 1.8f), Triple(43, 2f, 1.8f), Triple(45, 4f, 1.8f), Triple(40, 6f, 1.8f),
+                    Triple(41, 8f, 1.8f), Triple(36, 10f, 1.8f), Triple(41, 12f, 1.8f), Triple(43, 14f, 1.8f)
+                ), hand = 1)
+            ).sortedBy { it.startMs }
+        ),
+        SongItem(
+            id = "song_desh_motif",
+            title = "Raga Desh / Patriotic Flow",
+            composer = "Indian Classical",
+            genre = "Indian",
+            bpm = 96,
+            difficulty = "Beginner",
+            notes = (
+                seq(96, listOf(
+                    Triple(60, 0f, 0.9f), Triple(62, 1f, 0.9f), Triple(65, 2f, 0.9f), Triple(67, 3f, 0.9f),
+                    Triple(71, 4f, 1.4f), Triple(72, 5.5f, 1.4f), Triple(70, 7f, 0.9f), Triple(69, 8f, 0.9f),
+                    Triple(67, 9f, 0.9f), Triple(65, 10f, 0.9f), Triple(64, 11f, 0.9f), Triple(62, 12f, 0.9f),
+                    Triple(60, 13f, 2.5f)
+                ), hand = 0) +
+                seq(96, listOf(
+                    Triple(48, 0f, 3.8f), Triple(55, 4f, 3.8f), Triple(53, 8f, 3.8f), Triple(48, 12f, 3.8f)
+                ), hand = 1)
+            ).sortedBy { it.startMs }
+        ),
+        SongItem(
+            id = "song_jazz_autumn",
+            title = "Midnight ii-V-I Jazz",
+            composer = "Stage Standard",
+            genre = "Jazz",
+            bpm = 100,
+            difficulty = "Advanced",
+            notes = (
+                seq(100, listOf(
+                    Triple(65, 0f, 0.9f), Triple(69, 1f, 0.9f), Triple(72, 2f, 0.9f), Triple(76, 3f, 0.9f),
+                    Triple(74, 4f, 1.4f), Triple(71, 5.5f, 0.9f), Triple(69, 6.5f, 1.4f),
+                    Triple(67, 8f, 1.4f), Triple(64, 9.5f, 0.9f), Triple(67, 10.5f, 1.4f),
+                    Triple(71, 12f, 2.8f)
+                ), hand = 0) +
+                seq(100, listOf(
+                    Triple(50, 0f, 3.8f), Triple(43, 4f, 3.8f), Triple(48, 8f, 3.8f), Triple(45, 12f, 3.8f)
+                ), hand = 1)
+            ).sortedBy { it.startMs }
+        ),
+        SongItem(
+            id = "song_blues_shuffle",
+            title = "Chicago Blues 12-Bar Motif",
+            composer = "Studio Grooves",
+            genre = "Blues",
+            bpm = 116,
+            difficulty = "Intermediate",
+            notes = (
+                seq(116, listOf(
+                    Triple(60, 0f, 0.9f), Triple(63, 1f, 0.9f), Triple(65, 2f, 0.9f), Triple(66, 3f, 0.9f),
+                    Triple(67, 4f, 1.4f), Triple(70, 5.5f, 0.9f), Triple(67, 6.5f, 1.4f),
+                    Triple(65, 8f, 0.9f), Triple(63, 9f, 0.9f), Triple(60, 10f, 1.8f)
+                ), hand = 0) +
+                seq(116, listOf(
+                    Triple(48, 0f, 1.8f), Triple(55, 2f, 1.8f), Triple(53, 4f, 1.8f),
+                    Triple(48, 6f, 1.8f), Triple(55, 8f, 1.8f), Triple(48, 10f, 1.8f)
+                ), hand = 1)
+            ).sortedBy { it.startMs }
+        ),
+        SongItem(
+            id = "song_pop_anthem",
+            title = "Stage Anthem I-V-vi-IV",
+            composer = "RedStage Studio",
+            genre = "Pop",
+            bpm = 120,
+            difficulty = "Beginner",
+            notes = (
+                seq(120, listOf(
+                    Triple(67, 0f, 1.8f), Triple(64, 2f, 1.8f), Triple(62, 4f, 1.8f), Triple(59, 6f, 1.8f),
+                    Triple(60, 8f, 1.8f), Triple(64, 10f, 1.8f), Triple(65, 12f, 1.8f), Triple(64, 14f, 1.8f)
+                ), hand = 0) +
+                seq(120, listOf(
+                    Triple(48, 0f, 3.8f), Triple(43, 4f, 3.8f), Triple(45, 8f, 3.8f), Triple(41, 12f, 3.8f)
+                ), hand = 1)
+            ).sortedBy { it.startMs }
+        ),
+        SongItem(
+            id = "song_yaman_etude",
+            title = "Raga Yaman Kalyan Etude",
+            composer = "Hindustani Classical",
+            genre = "Indian",
+            bpm = 92,
+            difficulty = "Intermediate",
+            notes = (
+                seq(92, listOf(
+                    Triple(59, 0f, 0.9f), Triple(62, 1f, 0.9f), Triple(64, 2f, 0.9f), Triple(66, 3f, 0.9f),
+                    Triple(69, 4f, 0.9f), Triple(71, 5f, 0.9f), Triple(72, 6f, 1.8f),
+                    Triple(71, 8f, 0.9f), Triple(69, 9f, 0.9f), Triple(67, 10f, 0.9f), Triple(66, 11f, 0.9f),
+                    Triple(64, 12f, 0.9f), Triple(62, 13f, 0.9f), Triple(60, 14f, 1.8f)
+                ), hand = 0) +
+                seq(92, listOf(
+                    Triple(48, 0f, 7.6f), Triple(55, 8f, 7.6f)
+                ), hand = 1)
+            ).sortedBy { it.startMs }
+        )
+    )
+
+    val progressionPresets: List<ProgressionPreset> = listOf(
+        ProgressionPreset(
+            id = "prog_pop",
+            name = "Pop Anthem",
+            style = "Pop / Worship",
+            numerals = "I – V – vi – IV",
+            degrees = listOf(0 to listOf(0, 4, 7), 7 to listOf(0, 4, 7), 9 to listOf(0, 3, 7), 5 to listOf(0, 4, 7))
+        ),
+        ProgressionPreset(
+            id = "prog_jazz",
+            name = "Jazz ii–V–I–vi",
+            style = "Jazz Lounge",
+            numerals = "ii7 – V7 – Imaj7 – vi7",
+            degrees = listOf(2 to listOf(0, 3, 7, 10), 7 to listOf(0, 4, 7, 10), 0 to listOf(0, 4, 7, 11), 9 to listOf(0, 3, 7, 10))
+        ),
+        ProgressionPreset(
+            id = "prog_bollywood",
+            name = "Bollywood Minor",
+            style = "Romantic Ballad",
+            numerals = "i – VII – VI – V",
+            degrees = listOf(0 to listOf(0, 3, 7), 10 to listOf(0, 4, 7), 8 to listOf(0, 4, 7), 7 to listOf(0, 4, 7))
+        ),
+        ProgressionPreset(
+            id = "prog_blues",
+            name = "12-Bar Turnaround",
+            style = "Blues / Rock",
+            numerals = "I7 – IV7 – I7 – V7",
+            degrees = listOf(0 to listOf(0, 4, 7, 10), 5 to listOf(0, 4, 7, 10), 0 to listOf(0, 4, 7, 10), 7 to listOf(0, 4, 7, 10))
+        ),
+        ProgressionPreset(
+            id = "prog_raga",
+            name = "Raga Yaman Motion",
+            style = "Indian Fusion",
+            numerals = "I – II – V – I",
+            degrees = listOf(0 to listOf(0, 4, 7), 2 to listOf(0, 4, 7), 7 to listOf(0, 4, 7), 0 to listOf(0, 4, 7, 14))
+        )
     )
 }

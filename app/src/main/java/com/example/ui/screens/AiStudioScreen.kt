@@ -100,12 +100,12 @@ fun AiStudioScreen(
     ) {
         item {
             Column {
-                Text("AI CHORD & MELODY STUDIO", style = MaterialTheme.typography.headlineMedium, color = SilkScreenWhite)
+                Text("AI CHORD & MELODY STUDIO", style = MaterialTheme.typography.headlineMedium, color = chassis.screenTitleColor)
                 Text(
                     "DETECTED CHORD: ${state.detectedChord} · SCALE: ${state.detectedScales.firstOrNull() ?: "--"}",
                     fontFamily = ShareTechMonoFontFamily,
                     fontSize = 10.sp,
-                    color = chassis.lcdText
+                    color = chassis.screenSubTextColor
                 )
             }
         }

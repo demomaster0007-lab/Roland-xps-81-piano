@@ -168,12 +168,12 @@ fun SampleWorkshopScreen(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("SAMPLE WORKSHOP", style = MaterialTheme.typography.titleLarge, color = SilkScreenWhite)
+        Text("SAMPLE WORKSHOP", style = MaterialTheme.typography.titleLarge, color = chassis.screenTitleColor)
         Text(
             uiState.customSampleName ?: "Record microphone audio or import a 16/24-bit WAV via SAF",
             fontFamily = ShareTechMonoFontFamily,
             fontSize = 11.sp,
-            color = chassis.lcdText
+            color = chassis.screenSubTextColor
         )
 
         permissionMessage?.let {

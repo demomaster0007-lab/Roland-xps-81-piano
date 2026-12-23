@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -25,7 +26,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.audio.HandMode
 import com.example.audio.KeyboardLayout
+import com.example.audio.KeyboardShortcutAction
 import com.example.audio.VelocityCurve
 import com.example.ui.SynthUiState
 import com.example.ui.SynthViewModel
@@ -34,6 +37,7 @@ import com.example.ui.theme.LedAmberOn
 import com.example.ui.theme.LedCyanOn
 import com.example.ui.theme.LedGreenOn
 import com.example.ui.theme.LedRedOn
+import com.example.ui.theme.LocalSynthChassis
 import com.example.ui.theme.MetalBezel
 import com.example.ui.theme.PanelMatte
 import com.example.ui.theme.ShareTechMonoFontFamily
@@ -47,6 +51,7 @@ fun SettingsScreen(
     viewModel: SynthViewModel,
     modifier: Modifier = Modifier
 ) {
+    val chassis = LocalSynthChassis.current
     val s = state.settings
 
     LazyColumn(
@@ -57,7 +62,7 @@ fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text("SYSTEM SETTINGS", style = MaterialTheme.typography.headlineMedium, color = SilkScreenWhite)
+            Text("SYSTEM SETTINGS", style = MaterialTheme.typography.headlineMedium, color = chassis.screenTitleColor)
         }
 
         // Audio Engine Quality & Latency
@@ -112,6 +117,20 @@ fun SettingsScreen(
                         }, Modifier.weight(1f), LedCyanOn)
                     }
                 }
+                Text("Key Sensitivity: ${"%.2f".format(s.keySensitivity)}x", style = MaterialTheme.typography.bodySmall, color = SilkScreenDim)
+                Slider(
+                    value = s.keySensitivity,
+                    onValueChange = { v -> viewModel.updateSettings { it.copy(keySensitivity = v) } },
+                    valueRange = 0.5f..1.8f
+                )
+                Text("Hand Focus Mode", style = MaterialTheme.typography.bodySmall, color = SilkScreenDim)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    HandMode.entries.forEach { hm ->
+                        HardwareLedButton(hm.shortLabel, s.handMode == hm, {
+                            viewModel.updateSettings { it.copy(handMode = hm) }
+                        }, Modifier.weight(1f), LedAmberOn)
+                    }
+                }
                 ToggleRow("Show Key Note Labels", s.showKeyLabels) { on ->
                     viewModel.updateSettings { it.copy(showKeyLabels = on) }
                 }
@@ -131,7 +150,29 @@ fun SettingsScreen(
                     SynthThemeMode.entries.forEach { tm ->
                         HardwareLedButton(tm.displayName.substringBefore(" "), s.themeMode == tm, {
                             viewModel.updateSettings { it.copy(themeMode = tm) }
-                        }, Modifier.weight(1f), LedAmberOn)
+                        }, Modifier.weight(1f), LedAmberOn, "theme_${tm.name.lowercase()}")
+                    }
+                }
+            }
+        }
+
+        // Assignable Keyboard Shortcut Slots (F1-F4)
+        item {
+            SettingsCard("HARDWARE SHORTCUTS (F1 – F4)") {
+                Text("Tap any slot to cycle assigned workstation action:", style = MaterialTheme.typography.bodySmall, color = SilkScreenDim)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    s.shortcutSlots.forEachIndexed { idx, action ->
+                        HardwareLedButton(
+                            label = "F${idx + 1}:${action.shortLabel}",
+                            active = true,
+                            onClick = {
+                                val all = KeyboardShortcutAction.entries
+                                val next = all[(all.indexOf(action) + 1) % all.size]
+                                viewModel.assignShortcut(idx, next)
+                            },
+                            modifier = Modifier.weight(1f),
+                            ledColor = LedGreenOn
+                        )
                     }
                 }
             }
@@ -140,6 +181,22 @@ fun SettingsScreen(
         // Accessibility & Ergonomics
         item {
             SettingsCard("ACCESSIBILITY & CONNECTIVITY") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Audio Output Route", style = MaterialTheme.typography.bodySmall, color = SilkScreenDim)
+                        Text(state.audioOutputRoute, fontFamily = ShareTechMonoFontFamily, fontSize = 11.sp, color = LedCyanOn)
+                    }
+                    OutlinedButton(onClick = viewModel::refreshAudioOutputRoute) {
+                        Text("DETECT")
+                    }
+                }
+                ToggleRow("Automatic Project Backup", s.autoBackupEnabled) { on ->
+                    viewModel.updateSettings { it.copy(autoBackupEnabled = on) }
+                }
                 ToggleRow("High-Contrast Stage Mode", s.highContrast) { on ->
                     viewModel.updateSettings { it.copy(highContrast = on) }
                 }

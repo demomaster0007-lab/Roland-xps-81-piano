@@ -73,6 +73,7 @@ class MidiEngine(
     val lastCcReceived: StateFlow<Int?> = _lastCcReceived.asStateFlow()
 
     @Volatile var midiChannelFilter: Int = -1 // -1 = Omni, 0..15 = specific channel
+    @Volatile var midiOutputChannel: Int = 0  // 0..15 = outgoing TX channel
 
     private val deviceCallback = object : MidiManager.DeviceCallback() {
         override fun onDeviceAdded(device: MidiDeviceInfo) = refreshDevices()
@@ -89,7 +90,8 @@ class MidiEngine(
 
     fun refreshDevices() {
         val mgr = midiManager ?: return
-        val list = mgr.devices.map { info ->
+        val allInfos = collectUniqueMidiDeviceInfos(mgr)
+        val list = allInfos.map { info ->
             val props = info.properties
             MidiDeviceUi(
                 id = info.id,
@@ -101,6 +103,31 @@ class MidiEngine(
             )
         }
         _devices.value = list
+    }
+
+    @Suppress("DEPRECATION")
+    private fun collectUniqueMidiDeviceInfos(mgr: MidiManager): List<MidiDeviceInfo> {
+        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            val byteStream = mgr.getDevicesForTransport(MidiManager.TRANSPORT_MIDI_BYTE_STREAM)
+            val ump = mgr.getDevicesForTransport(MidiManager.TRANSPORT_UNIVERSAL_MIDI_PACKETS)
+            (byteStream + ump).distinctBy { it.id }
+        } else {
+            mgr.devices.toList()
+        }
+    }
+
+    fun scanAllMidiDevices(): String {
+        val mgr = midiManager ?: return "MIDI service unavailable on this device."
+        refreshDevices()
+        val infos = collectUniqueMidiDeviceInfos(mgr)
+        val usbCount = infos.count { it.type == MidiDeviceInfo.TYPE_USB }
+        val bleCount = infos.count { it.type == MidiDeviceInfo.TYPE_BLUETOOTH }
+        val virtualCount = infos.count { it.type == MidiDeviceInfo.TYPE_VIRTUAL }
+        return if (infos.isEmpty()) {
+            "0 USB / 0 BLE MIDI devices detected. Connect a USB-MIDI keyboard or pair a BLE-MIDI device in Android Bluetooth Settings."
+        } else {
+            "Found ${infos.size} MIDI device(s): $usbCount USB, $bleCount BLE, $virtualCount Virtual."
+        }
     }
 
     fun connect(deviceId: Int) {
@@ -145,7 +172,7 @@ class MidiEngine(
         refreshDevices()
     }
 
-    fun sendNoteOn(note: Int, velocity: Int, channel: Int = 0) {
+    fun sendNoteOn(note: Int, velocity: Int, channel: Int = midiOutputChannel) {
         val port = inputPort ?: return
         val msg = byteArrayOf(
             (0x90 or (channel and 0x0F)).toByte(),
@@ -158,12 +185,43 @@ class MidiEngine(
         }
     }
 
-    fun sendNoteOff(note: Int, channel: Int = 0) {
+    fun sendNoteOff(note: Int, channel: Int = midiOutputChannel) {
         val port = inputPort ?: return
         val msg = byteArrayOf(
             (0x80 or (channel and 0x0F)).toByte(),
             (note and 0x7F).toByte(),
             0
+        )
+        try {
+            port.send(msg, 0, msg.size)
+        } catch (_: Exception) {
+        }
+    }
+
+    fun sendControlChange(cc: Int, value: Int, channel: Int = midiOutputChannel) {
+        val port = inputPort ?: return
+        val clamped = value.coerceIn(0, 127)
+        val msg = byteArrayOf(
+            (0xB0 or (channel and 0x0F)).toByte(),
+            (cc and 0x7F).toByte(),
+            clamped.toByte()
+        )
+        try {
+            port.send(msg, 0, msg.size)
+            appendLog("TX CC#$cc CH${(channel and 0x0F) + 1} val=$clamped")
+        } catch (_: Exception) {
+        }
+    }
+
+    fun sendPitchBend(normalized: Float, channel: Int = midiOutputChannel) {
+        val port = inputPort ?: return
+        val value14 = ((normalized.coerceIn(-1f, 1f) + 1f) * 8191.5f).toInt().coerceIn(0, 16383)
+        val lsb = value14 and 0x7F
+        val msb = (value14 ushr 7) and 0x7F
+        val msg = byteArrayOf(
+            (0xE0 or (channel and 0x0F)).toByte(),
+            lsb.toByte(),
+            msb.toByte()
         )
         try {
             port.send(msg, 0, msg.size)
@@ -220,13 +278,14 @@ class MidiEngine(
         _monitorLog.value = (listOf("[$ts] $line") + current).take(30)
     }
 
-    fun exportStandardMidiFile(events: List<MidiEventRecord>, bpm: Int, outFile: File) {
+    fun exportStandardMidiBytes(events: List<MidiEventRecord>, bpm: Int): ByteArray {
         val tpq = 480
         val trackStream = ByteArrayOutputStream()
         val trackOut = DataOutputStream(trackStream)
 
         // Tempo meta event
-        val usPerQuarter = (60_000_000 / bpm.coerceIn(40, 240))
+        val safeBpm = bpm.coerceIn(40, 240)
+        val usPerQuarter = 60_000_000 / safeBpm
         writeVarLen(trackOut, 0)
         trackOut.writeByte(0xFF)
         trackOut.writeByte(0x51)
@@ -237,7 +296,7 @@ class MidiEngine(
 
         var lastTick = 0
         for (ev in events.sortedBy { it.timestampMs }) {
-            val tick = ((ev.timestampMs * tpq * bpm) / 60_000L).toInt().coerceAtLeast(lastTick)
+            val tick = ((ev.timestampMs * tpq * safeBpm) / 60_000L).toInt().coerceAtLeast(lastTick)
             val delta = tick - lastTick
             lastTick = tick
             writeVarLen(trackOut, delta)
@@ -252,19 +311,22 @@ class MidiEngine(
         trackOut.writeByte(0x00)
         val trackBytes = trackStream.toByteArray()
 
-        FileOutputStream(outFile).use { fos ->
-            val dos = DataOutputStream(fos)
-            // MThd header (Format 0, 1 track, 480 TPQ)
-            dos.writeBytes("MThd")
-            dos.writeInt(6)
-            dos.writeShort(0)
-            dos.writeShort(1)
-            dos.writeShort(tpq)
-            // MTrk chunk
-            dos.writeBytes("MTrk")
-            dos.writeInt(trackBytes.size)
-            dos.write(trackBytes)
-        }
+        val smfOut = ByteArrayOutputStream()
+        val dos = DataOutputStream(smfOut)
+        dos.writeBytes("MThd")
+        dos.writeInt(6)
+        dos.writeShort(0)
+        dos.writeShort(1)
+        dos.writeShort(tpq)
+        dos.writeBytes("MTrk")
+        dos.writeInt(trackBytes.size)
+        dos.write(trackBytes)
+        return smfOut.toByteArray()
+    }
+
+    fun exportStandardMidiFile(events: List<MidiEventRecord>, bpm: Int, outFile: File) {
+        val bytes = exportStandardMidiBytes(events, bpm)
+        FileOutputStream(outFile).use { fos -> fos.write(bytes) }
     }
 
     fun parseSimpleMidiFile(bytes: ByteArray): List<MidiEventRecord> {

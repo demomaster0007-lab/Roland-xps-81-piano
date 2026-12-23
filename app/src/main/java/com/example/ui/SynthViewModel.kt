@@ -1,8 +1,12 @@
 package com.example.ui
 
 import android.app.Application
+import android.content.Context
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.Build
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -11,7 +15,9 @@ import com.example.audio.AudioPadItem
 import com.example.audio.ChordInputMode
 import com.example.audio.DelayMode
 import com.example.audio.EffectsConfig
+import com.example.audio.HandMode
 import com.example.audio.InterfaceMode
+import com.example.audio.KeyboardShortcutAction
 import com.example.audio.KeyboardZone
 import com.example.audio.MidiEngine
 import com.example.audio.MidiEventRecord
@@ -23,23 +29,30 @@ import com.example.audio.PianoLesson
 import com.example.audio.PianoRollNote
 import com.example.audio.PlayMode
 import com.example.audio.PresetCategory
+import com.example.audio.ProgressionPreset
 import com.example.audio.ReverbType
 import com.example.audio.RhythmPattern
+import com.example.audio.SongCatalog
+import com.example.audio.SongItem
+import com.example.audio.SongNote
 import com.example.audio.SongSection
 import com.example.audio.SynthAudioEngine
 import com.example.audio.SynthCatalog
 import com.example.audio.SynthDesignConfig
 import com.example.audio.SynthTone
 import com.example.audio.ToneCategory
+import com.example.audio.TrackMixerState
 import com.example.audio.VelocityCurve
 import com.example.data.AiComposerRepository
 import com.example.data.AiCompositionResult
+import com.example.data.CustomSongEntity
 import com.example.data.MidiMappingEntity
 import com.example.data.PadPresetEntity
 import com.example.data.PracticeRecordEntity
 import com.example.data.RecordingEntity
 import com.example.data.SequencerProjectEntity
 import com.example.data.SetlistEntryEntity
+import com.example.data.StudioConfigEntity
 import com.example.data.SynthPatchEntity
 import com.example.data.SynthRepository
 import com.example.data.SynthSettings
@@ -57,6 +70,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.text.SimpleDateFormat
@@ -186,7 +200,34 @@ data class SynthUiState(
     val toastMessage: String? = null,
     val settings: SynthSettings = SynthSettings(),
     val recordingsBytes: Long = 0L,
-    val samplesBytes: Long = 0L
+    val samplesBytes: Long = 0L,
+    // Multi-Track Studio Mixer
+    val studioTracks: List<TrackMixerState> = listOf(
+        TrackMixerState(0, "Keys", 1.0f),
+        TrackMixerState(1, "Layer / Bass", 0.90f),
+        TrackMixerState(2, "Drums / Rhythm", 0.90f),
+        TrackMixerState(3, "Overdub Loop", 0.85f)
+    ),
+    val overdubLoopEnabled: Boolean = false,
+    // Music Library & Falling Notes Player
+    val activeSong: SongItem? = null,
+    val isSongPlaying: Boolean = false,
+    val songPaused: Boolean = false,
+    val songPositionMs: Long = 0L,
+    val songWaitMode: Boolean = false,
+    val songSpeedRatio: Float = 1.0f,
+    // Practice Speed & Interactive Academy Trainers
+    val practiceSpeedRatio: Float = 1.0f,
+    val trainerMode: String = "NOTES",
+    val trainerQuestionPrompt: String = "",
+    val trainerTargetNotes: List<Int> = emptyList(),
+    val trainerChoices: List<String> = emptyList(),
+    val trainerFeedback: String? = null,
+    val trainerScore: Int = 0,
+    val trainerAttempts: Int = 0,
+    // Hardware Routing & MIDI Scan
+    val audioOutputRoute: String = "Built-in Speaker",
+    val midiScanSummary: String = ""
 )
 
 class SynthViewModel(application: Application) : AndroidViewModel(application) {
@@ -237,6 +278,18 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
     val installedPackIds: StateFlow<List<String>> = repository.installedPacks
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val favoriteSongIds: StateFlow<List<String>> = repository.favoriteSongs
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val recentSongIds: StateFlow<List<String>> = repository.recentSongs
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val customSongs: StateFlow<List<CustomSongEntity>> = repository.customSongs
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val studioConfigs: StateFlow<List<StudioConfigEntity>> = repository.studioConfigs
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     private val _aiState = MutableStateFlow<AiComposerUiState>(AiComposerUiState.Idle)
     val aiState: StateFlow<AiComposerUiState> = _aiState.asStateFlow()
 
@@ -251,11 +304,15 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
     private var rhythmJob: Job? = null
     private var arpJob: Job? = null
     private var recTimerJob: Job? = null
+    private var songJob: Job? = null
+    private var lessonDemoJob: Job? = null
     private var mediaPlayer: MediaPlayer? = null
+    private var overdubPlayer: MediaPlayer? = null
     private var tapTimes = mutableListOf<Long>()
     private val recentPitchClasses = LinkedHashSet<Int>()
     private val activeArpPool = linkedSetOf<Int>()
     private var heldChordNotes = emptySet<Int>()
+    private var pendingWaitNotes = mutableSetOf<Int>()
     private var arpStepIdx = 0
     private var nextPianoRollId = 100L
     private var recordedMidiEvents = mutableListOf<MidiEventRecord>()
@@ -269,7 +326,11 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
         audioEngine.drumVolume = _uiState.value.drumVolume
         audioEngine.bassVolume = _uiState.value.bassVolume
         audioEngine.accompVolume = _uiState.value.accompVolume
+        midiEngine.midiChannelFilter = initialSettings.midiRxChannel
+        midiEngine.midiOutputChannel = initialSettings.midiTxChannel
+        syncStudioTrackGains(_uiState.value.studioTracks)
         refreshStorageStats()
+        refreshAudioOutputRoute()
         viewModelScope.launch {
             delay(350)
             repository.seedDefaultFavoritesIfEmpty(favoriteToneIds.value)
@@ -281,7 +342,10 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
         stopRhythm()
         stopArp()
+        stopSongPlayback()
+        lessonDemoJob?.cancel()
         stopRecordingPlayback()
+        stopOverdubPlayer()
         midiEngine.release()
         audioEngine.stop()
     }
@@ -468,6 +532,7 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
                     effectsJson = repository.encodeEffects(st.effects)
                 )
             )
+            maybeAutoBackup()
             _uiState.update { it.copy(presetName = clean) }
             postToast("Saved preset \"$clean\"")
         }
@@ -579,6 +644,7 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleSustain() {
         val next = !_uiState.value.sustainOn
         audioEngine.setSustain(next)
+        midiEngine.sendControlChange(64, if (next) 127 else 0)
         _uiState.update { it.copy(sustainOn = next) }
     }
 
@@ -608,12 +674,14 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
     fun setPitchBend(normalized: Float) {
         val n = normalized.coerceIn(-1f, 1f)
         audioEngine.setPitchBend(n * 2f)
+        midiEngine.sendPitchBend(n)
         _uiState.update { it.copy(pitchBend = n) }
     }
 
     fun setModWheel(value: Float) {
         val v = value.coerceIn(0f, 1f)
         audioEngine.setModWheel(v)
+        midiEngine.sendControlChange(1, (v * 127f).toInt())
         _uiState.update { it.copy(modWheel = v) }
     }
 
@@ -621,6 +689,43 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
         val v = value.coerceIn(0f, 1f)
         audioEngine.setAftertouch(v)
         _uiState.update { it.copy(aftertouchLevel = v) }
+    }
+
+    fun executeShortcut(slotIndex: Int) {
+        val action = _uiState.value.settings.shortcutSlots.getOrNull(slotIndex) ?: return
+        when (action) {
+            KeyboardShortcutAction.TOGGLE_RHYTHM -> toggleRhythmPlayback()
+            KeyboardShortcutAction.TOGGLE_SUSTAIN -> toggleSustain()
+            KeyboardShortcutAction.TOGGLE_SPLIT -> {
+                val next = if (_uiState.value.playMode == PlayMode.SPLIT) PlayMode.SINGLE else PlayMode.SPLIT
+                setPlayMode(next)
+                postToast("Play Mode: ${next.label}")
+            }
+            KeyboardShortcutAction.TOGGLE_DUAL -> {
+                val next = if (_uiState.value.playMode == PlayMode.DUAL) PlayMode.SINGLE else PlayMode.DUAL
+                setPlayMode(next)
+                postToast("Play Mode: ${next.label}")
+            }
+            KeyboardShortcutAction.OCTAVE_RESET -> {
+                _uiState.update { it.copy(octaveShift = 0, transpose = 0) }
+                postToast("Octave & Transpose reset")
+            }
+            KeyboardShortcutAction.PANIC -> panicAllNotes()
+            KeyboardShortcutAction.SYNC_START -> toggleSyncStart()
+            KeyboardShortcutAction.ACCOMP -> toggleAutoAccompaniment()
+            KeyboardShortcutAction.METRONOME -> toggleMetronome()
+        }
+    }
+
+    fun assignShortcut(slotIndex: Int, action: KeyboardShortcutAction) {
+        if (slotIndex !in 0..3) return
+        updateSettings { s ->
+            val next = s.shortcutSlots.toMutableList()
+            while (next.size < 4) next.add(KeyboardShortcutAction.PANIC)
+            next[slotIndex] = action
+            s.copy(shortcutSlots = next)
+        }
+        postToast("Shortcut F${slotIndex + 1} → ${action.label}")
     }
 
     fun updateEffects(transform: (EffectsConfig) -> EffectsConfig) {
@@ -656,7 +761,8 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
     // --- KEYBOARD NOTE TRIGGERING ---
     fun onKeyPressed(rawMidiNote: Int, touchVelocity: Float = _uiState.value.baseVelocity) {
         val st = _uiState.value
-        val curvedVel = applyVelocityCurve(touchVelocity, st.settings.velocityCurve)
+        val curvedVel = (applyVelocityCurve(touchVelocity, st.settings.velocityCurve) * st.settings.keySensitivity)
+            .coerceIn(0.08f, 1.0f)
         var target = rawMidiNote + st.octaveShift * 12 + st.transpose
         if (st.keyLockEnabled && st.scaleLock != MusicalScale.CHROMATIC) {
             target = MusicTheory.snapToScale(target, st.scaleRootPc, st.scaleLock)
@@ -685,6 +791,20 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
 
         if (st.activeLesson != null) {
             evaluateLessonNote(target)
+        }
+        if (st.activeSong != null && st.songWaitMode && pendingWaitNotes.isNotEmpty()) {
+            val matched = pendingWaitNotes.firstOrNull { it == target || (it % 12) == (target % 12) }
+            if (matched != null) {
+                pendingWaitNotes.remove(matched)
+                if (pendingWaitNotes.isEmpty()) {
+                    _uiState.update { it.copy(highlightedGuideNotes = emptySet()) }
+                } else {
+                    _uiState.update { it.copy(highlightedGuideNotes = pendingWaitNotes.toSet()) }
+                }
+            }
+        }
+        if (st.trainerTargetNotes.isNotEmpty() && st.trainerMode == "NOTES") {
+            evaluateTrainerNoteHit(target)
         }
 
         // Sync Start: trigger rhythm automatically on first key press
@@ -978,6 +1098,66 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
         postToast("Generated bassline in ${MusicTheory.pitchClassName(st.scaleRootPc)}")
     }
 
+    fun generateOfflineProgression(preset: ProgressionPreset, rootPc: Int, applyToArranger: Boolean = true) {
+        val baseRoot = 60 + ((rootPc % 12) + 12) % 12
+        val generatedNotes = mutableListOf<PianoRollNote>()
+        val chordPreview = mutableListOf<List<Int>>()
+        preset.degrees.forEachIndexed { idx, (semiOffset, intervals) ->
+            val chordRoot = (baseRoot + semiOffset).coerceIn(48, 76)
+            val step = (idx * 4).coerceAtMost(15)
+            val voicing = intervals.map { (chordRoot + it).coerceIn(36, 88) }
+            chordPreview.add(voicing)
+            if (applyToArranger) {
+                voicing.forEach { n ->
+                    generatedNotes.add(
+                        PianoRollNote(
+                            id = nextPianoRollId++,
+                            midi = n,
+                            startStep = step,
+                            lengthSteps = 4,
+                            velocity = 0.80f,
+                            trackIndex = 0
+                        )
+                    )
+                }
+                val bassNote = (chordRoot - 24).coerceIn(28, 48)
+                generatedNotes.add(
+                    PianoRollNote(
+                        id = nextPianoRollId++,
+                        midi = bassNote,
+                        startStep = step,
+                        lengthSteps = 4,
+                        velocity = 0.88f,
+                        trackIndex = 1
+                    )
+                )
+            }
+        }
+        val firstDegree = preset.degrees.firstOrNull()
+        val firstRootMidi = (36 + rootPc + (firstDegree?.first ?: 0)).coerceIn(28, 52)
+        val firstIntervals = firstDegree?.second ?: listOf(0, 4, 7)
+        if (applyToArranger) {
+            _uiState.update {
+                it.copy(
+                    pianoRollNotes = generatedNotes,
+                    lastChordRootMidi = firstRootMidi,
+                    lastChordIntervals = firstIntervals
+                )
+            }
+        }
+        viewModelScope.launch {
+            val tone = _uiState.value.primaryTone
+            for (notes in chordPreview) {
+                _uiState.update { it.copy(highlightedGuideNotes = notes.toSet(), detectedChord = MusicTheory.detectChord(notes.toSet())) }
+                notes.forEach { n -> audioEngine.noteOn(n, 0.78f, tone) }
+                delay(460L)
+                notes.forEach { n -> audioEngine.noteOff(n, tone.id) }
+            }
+            _uiState.update { it.copy(highlightedGuideNotes = emptySet()) }
+        }
+        postToast("${preset.name} (${MusicTheory.pitchClassName(rootPc)}) loaded")
+    }
+
     fun clearPianoRoll() {
         _uiState.update { it.copy(pianoRollNotes = emptyList()) }
     }
@@ -985,14 +1165,7 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
     fun saveSequencerProject(name: String, folder: String = "Stage") {
         val st = _uiState.value
         val clean = name.trim().ifEmpty { "${st.selectedRhythm.name} Proj" }
-        val json = JSONObject().apply {
-            put("bpm", st.bpm)
-            put("timeSignature", st.timeSignature)
-            put("swingPct", st.swingPct)
-            put("rhythmId", st.selectedRhythm.id)
-            put("toneId", st.primaryTone.id)
-            put("notesCount", st.pianoRollNotes.size)
-        }.toString()
+        val json = buildFullProjectJson()
         viewModelScope.launch {
             repository.saveSequencerProject(
                 SequencerProjectEntity(
@@ -1003,7 +1176,7 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
                     dataJson = json
                 )
             )
-            repository.saveCrashRecoverySnapshot(json)
+            maybeAutoBackup()
             _uiState.update { it.copy(lastAutosaveMs = System.currentTimeMillis()) }
             postToast("Saved project \"$clean\"")
         }
@@ -1167,8 +1340,13 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(isRhythmPlaying = false, isRhythmPaused = false, currentStep = -1) }
     }
 
-    // --- PIANO ACADEMY PEDAGOGY ---
+    // --- PIANO ACADEMY PEDAGOGY & INTERACTIVE TRAINERS ---
+    fun setPracticeSpeed(speed: Float) {
+        _uiState.update { it.copy(practiceSpeedRatio = speed.coerceIn(0.5f, 1.5f)) }
+    }
+
     fun startLesson(lesson: PianoLesson) {
+        lessonDemoJob?.cancel()
         _uiState.update {
             it.copy(
                 activeLesson = lesson,
@@ -1183,9 +1361,203 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
         postToast("Started: ${lesson.title}")
     }
 
+    fun playLessonDemo() {
+        val st = _uiState.value
+        val lesson = st.activeLesson ?: return
+        lessonDemoJob?.cancel()
+        lessonDemoJob = viewModelScope.launch {
+            val tone = _uiState.value.primaryTone
+            val speed = _uiState.value.practiceSpeedRatio.coerceIn(0.5f, 1.5f)
+            val stepMs = (60_000f / (lesson.bpm.coerceIn(40, 200) * speed)).toLong()
+            for (note in lesson.targetNotes) {
+                if (!isActive) break
+                _uiState.update { it.copy(highlightedGuideNotes = setOf(note)) }
+                audioEngine.noteOn(note, 0.80f, tone)
+                delay((stepMs * 0.78f).toLong().coerceAtLeast(90L))
+                audioEngine.noteOff(note, tone.id)
+                delay((stepMs * 0.22f).toLong().coerceAtLeast(30L))
+            }
+            val currentIdx = _uiState.value.lessonStepIdx
+            val nextHighlight = _uiState.value.activeLesson?.targetNotes?.getOrNull(currentIdx)
+            _uiState.update {
+                it.copy(highlightedGuideNotes = if (nextHighlight != null) setOf(nextHighlight) else emptySet())
+            }
+        }
+    }
+
     fun stopLesson() {
+        lessonDemoJob?.cancel()
         _uiState.update {
             it.copy(activeLesson = null, highlightedGuideNotes = emptySet(), lessonCompletedBanner = null)
+        }
+    }
+
+    fun startTrainer(mode: String) {
+        when (mode) {
+            "NOTES" -> {
+                val targetMidi = (48..72).random()
+                val noteLabel = MusicTheory.noteName(targetMidi)
+                val distractors = ((0..11).shuffled().take(4).map { MusicTheory.pitchClassName(it) } + MusicTheory.pitchClassName(targetMidi % 12))
+                    .distinct().take(4).shuffled()
+                _uiState.update {
+                    it.copy(
+                        trainerMode = "NOTES",
+                        trainerQuestionPrompt = "Hear or play Note: $noteLabel (tap on piano or pick pitch)",
+                        trainerTargetNotes = listOf(targetMidi),
+                        trainerChoices = distractors,
+                        trainerFeedback = null,
+                        highlightedGuideNotes = setOf(targetMidi)
+                    )
+                }
+                previewNote(targetMidi)
+            }
+            "CHORDS" -> {
+                val roots = listOf("C", "D", "E", "F", "G", "A")
+                val kinds = listOf("", "m", "7", "maj7", "m7")
+                val root = roots.random()
+                val kind = kinds.random()
+                val symbol = "$root$kind"
+                val targetNotes = MusicTheory.parseChordSymbolToMidi(symbol, octave = 4)
+                val choices = kinds.shuffled().take(4).map { "$root$it" }.let { list ->
+                    if (symbol in list) list else (list.drop(1) + symbol).shuffled()
+                }
+                _uiState.update {
+                    it.copy(
+                        trainerMode = "CHORDS",
+                        trainerQuestionPrompt = "Identify this Chord (${targetNotes.joinToString(" ") { m -> MusicTheory.noteName(m) }})",
+                        trainerTargetNotes = targetNotes,
+                        trainerChoices = choices,
+                        trainerFeedback = null,
+                        highlightedGuideNotes = targetNotes.toSet()
+                    )
+                }
+                auditionChordSymbol(symbol)
+            }
+            else -> {
+                val scales = listOf(
+                    MusicalScale.MAJOR,
+                    MusicalScale.MINOR,
+                    MusicalScale.PENTATONIC_MAJ,
+                    MusicalScale.BLUES,
+                    MusicalScale.RAGA_YAMAN
+                )
+                val chosen = scales.random()
+                val rootPc = listOf(0, 2, 5, 7, 9).random()
+                val notes = chosen.intervals.sorted().map { 60 + rootPc + it }
+                val choices = scales.shuffled().take(4).let { list ->
+                    if (chosen in list) list else (list.drop(1) + chosen).shuffled()
+                }.map { "${MusicTheory.pitchClassName(rootPc)} ${it.label}" }
+                _uiState.update {
+                    it.copy(
+                        trainerMode = "SCALES",
+                        trainerQuestionPrompt = "Identify Scale: ${MusicTheory.pitchClassName(rootPc)} ${chosen.intervals.size}-note motif",
+                        trainerTargetNotes = notes,
+                        trainerChoices = choices,
+                        trainerFeedback = null,
+                        highlightedGuideNotes = notes.toSet()
+                    )
+                }
+                viewModelScope.launch {
+                    val tone = _uiState.value.primaryTone
+                    notes.forEach { n ->
+                        audioEngine.noteOn(n, 0.78f, tone)
+                        delay(210L)
+                        audioEngine.noteOff(n, tone.id)
+                    }
+                }
+            }
+        }
+    }
+
+    fun replayTrainerPrompt() {
+        val st = _uiState.value
+        if (st.trainerTargetNotes.isEmpty()) return
+        viewModelScope.launch {
+            val tone = st.primaryTone
+            when (st.trainerMode) {
+                "CHORDS" -> {
+                    st.trainerTargetNotes.forEach { audioEngine.noteOn(it, 0.80f, tone) }
+                    delay(800L)
+                    st.trainerTargetNotes.forEach { audioEngine.noteOff(it, tone.id) }
+                }
+                else -> {
+                    st.trainerTargetNotes.forEach { n ->
+                        audioEngine.noteOn(n, 0.80f, tone)
+                        delay(220L)
+                        audioEngine.noteOff(n, tone.id)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun evaluateTrainerNoteHit(midiNote: Int) {
+        val st = _uiState.value
+        val expected = st.trainerTargetNotes.firstOrNull() ?: return
+        val hit = (midiNote % 12) == (expected % 12)
+        val newAttempts = st.trainerAttempts + 1
+        val newScore = if (hit) st.trainerScore + 1 else st.trainerScore
+        val feedback = if (hit) "Correct! ${MusicTheory.noteName(midiNote)}" else "Try ${MusicTheory.noteName(expected)}"
+        _uiState.update {
+            it.copy(
+                trainerAttempts = newAttempts,
+                trainerScore = newScore,
+                trainerFeedback = feedback,
+                highlightedGuideNotes = if (hit) emptySet() else it.highlightedGuideNotes
+            )
+        }
+        if (hit && newAttempts % 5 == 0) {
+            val acc = ((newScore * 100f) / newAttempts.coerceAtLeast(1)).toInt().coerceIn(0, 100)
+            viewModelScope.launch {
+                repository.savePracticeRecord(
+                    PracticeRecordEntity(
+                        lessonId = "trainer_${st.trainerMode}",
+                        title = "${st.trainerMode} Drill",
+                        scorePct = acc,
+                        accuracyPct = acc,
+                        durationSec = 30
+                    )
+                )
+            }
+        }
+    }
+
+    fun submitTrainerAnswer(choice: String) {
+        val st = _uiState.value
+        val targets = st.trainerTargetNotes
+        if (targets.isEmpty()) return
+        val correct = when (st.trainerMode) {
+            "NOTES" -> MusicTheory.pitchClassName(targets.first() % 12) == choice
+            "CHORDS" -> {
+                val expected = MusicTheory.parseChordSymbolToMidi(choice, octave = 4).map { it % 12 }.toSet()
+                expected == targets.map { it % 12 }.toSet()
+            }
+            else -> st.trainerQuestionPrompt.contains(choice.substringBefore(' ')) &&
+                MusicalScale.entries.firstOrNull { choice.endsWith(it.label) }?.intervals ==
+                targets.map { (it - targets.first() + 12) % 12 }.toSet()
+        }
+        val attempts = st.trainerAttempts + 1
+        val score = if (correct) st.trainerScore + 1 else st.trainerScore
+        _uiState.update {
+            it.copy(
+                trainerAttempts = attempts,
+                trainerScore = score,
+                trainerFeedback = if (correct) "Correct ($choice)!" else "Missed — try replaying prompt"
+            )
+        }
+        if (attempts % 4 == 0) {
+            val acc = ((score * 100f) / attempts.coerceAtLeast(1)).toInt().coerceIn(0, 100)
+            viewModelScope.launch {
+                repository.savePracticeRecord(
+                    PracticeRecordEntity(
+                        lessonId = "trainer_${st.trainerMode}",
+                        title = "${st.trainerMode} Drill",
+                        scorePct = acc,
+                        accuracyPct = acc,
+                        durationSec = 30
+                    )
+                )
+            }
         }
     }
 
@@ -1299,7 +1671,78 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(sampleRootMidi = m) }
     }
 
-    // --- RECORDING STUDIO ---
+    // --- 4-TRACK STUDIO MIXER & RECORDING ---
+    fun updateStudioTrackVolume(trackIdx: Int, vol: Float) {
+        val c = vol.coerceIn(0f, 1.2f)
+        _uiState.update { st ->
+            val updated = st.studioTracks.map { if (it.id == trackIdx) it.copy(volume = c) else it }
+            syncStudioTrackGains(updated)
+            st.copy(studioTracks = updated)
+        }
+    }
+
+    fun toggleStudioTrackMute(trackIdx: Int) {
+        _uiState.update { st ->
+            val updated = st.studioTracks.map { if (it.id == trackIdx) it.copy(muted = !it.muted) else it }
+            syncStudioTrackGains(updated)
+            st.copy(studioTracks = updated)
+        }
+    }
+
+    fun toggleStudioTrackSolo(trackIdx: Int) {
+        _uiState.update { st ->
+            val updated = st.studioTracks.map { if (it.id == trackIdx) it.copy(solo = !it.solo) else it }
+            syncStudioTrackGains(updated)
+            st.copy(studioTracks = updated)
+        }
+    }
+
+    fun toggleOverdubLoop() {
+        val next = !_uiState.value.overdubLoopEnabled
+        _uiState.update { it.copy(overdubLoopEnabled = next) }
+        postToast(if (next) "Track 4 Overdub Loop armed" else "Overdub Loop off")
+    }
+
+    private fun syncStudioTrackGains(tracks: List<TrackMixerState>) {
+        val anySolo = tracks.any { it.solo }
+        fun gainFor(idx: Int): Float {
+            val t = tracks.getOrNull(idx) ?: return 1f
+            val active = if (anySolo) t.solo else !t.muted
+            return if (active) t.volume else 0f
+        }
+        audioEngine.studioKeysGain = gainFor(0)
+        audioEngine.studioLayerGain = gainFor(1)
+        audioEngine.studioDrumsGain = gainFor(2)
+        val overdubGain = gainFor(3)
+        audioEngine.studioOverdubGain = overdubGain
+        val clampedPlayerVol = overdubGain.coerceIn(0f, 1f)
+        runCatching { overdubPlayer?.setVolume(clampedPlayerVol, clampedPlayerVol) }
+    }
+
+    private fun startOverdubPlaybackIfNeeded() {
+        if (!_uiState.value.overdubLoopEnabled) return
+        val latestRec = recordings.value.firstOrNull() ?: return
+        stopOverdubPlayer()
+        runCatching {
+            val overdubVol = audioEngine.studioOverdubGain.coerceIn(0f, 1f)
+            overdubPlayer = MediaPlayer().apply {
+                setDataSource(latestRec.wavPath)
+                isLooping = true
+                setVolume(overdubVol, overdubVol)
+                prepare()
+                start()
+            }
+        }
+    }
+
+    private fun stopOverdubPlayer() {
+        runCatching {
+            overdubPlayer?.stop()
+            overdubPlayer?.release()
+        }
+        overdubPlayer = null
+    }
+
     fun toggleRecordWithMetronome() {
         _uiState.update { it.copy(recordingWithMetronome = !it.recordingWithMetronome) }
     }
@@ -1313,6 +1756,7 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
         recordedMidiEvents = mutableListOf()
         recordStartMs = System.currentTimeMillis()
         audioEngine.startAudioRecording()
+        startOverdubPlaybackIfNeeded()
         if (_uiState.value.recordingWithMetronome && !_uiState.value.metronomeOn) {
             _uiState.update { it.copy(metronomeOn = true) }
             if (!_uiState.value.isRhythmPlaying) startRhythm()
@@ -1329,6 +1773,7 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
     private fun stopRecording() {
         recTimerJob?.cancel()
         recTimerJob = null
+        stopOverdubPlayer()
         val st = _uiState.value
         val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val title = "${st.primaryTone.name} Take"
@@ -1347,6 +1792,7 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
                 append(st.primaryTone.name)
                 if (st.playMode != PlayMode.SINGLE) append(" + ${st.secondaryTone.name}")
                 if (st.isRhythmPlaying) append(" + Rhythm")
+                if (st.overdubLoopEnabled) append(" + Overdub")
             }
             repository.saveRecording(
                 RecordingEntity(
@@ -1361,7 +1807,42 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
                 )
             )
             refreshStorageStats()
+            maybeAutoBackup()
             postToast("Saved \"$title\" (WAV + MIDI)")
+        }
+    }
+
+    fun exportRecordingWavToUri(rec: RecordingEntity, uri: Uri) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    val src = File(rec.wavPath)
+                    if (!src.exists()) return@withContext false
+                    app.contentResolver.openOutputStream(uri)?.use { out ->
+                        src.inputStream().use { inp -> inp.copyTo(out) }
+                    } != null
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            postToast(if (ok) "Exported WAV: ${rec.title}" else "WAV export failed")
+        }
+    }
+
+    fun exportRecordingMidiToUri(rec: RecordingEntity, uri: Uri) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    val src = File(rec.midiPath)
+                    val bytes = if (src.exists()) src.readBytes() else midiEngine.exportStandardMidiBytes(emptyList(), rec.bpm)
+                    app.contentResolver.openOutputStream(uri)?.use { out -> out.write(bytes) } != null
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            postToast(if (ok) "Exported MIDI: ${rec.title}.mid" else "MIDI export failed")
         }
     }
 
@@ -1499,7 +1980,192 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setMidiRxChannel(channel: Int) {
+        val c = channel.coerceIn(-1, 15)
+        midiEngine.midiChannelFilter = c
+        updateSettings { it.copy(midiRxChannel = c) }
+        postToast(if (c == -1) "MIDI Input: OMNI (All Ch)" else "MIDI Input: Channel ${c + 1}")
+    }
+
+    fun setMidiTxChannel(channel: Int) {
+        val c = channel.coerceIn(0, 15)
+        midiEngine.midiOutputChannel = c
+        updateSettings { it.copy(midiTxChannel = c) }
+        postToast("MIDI Output: Channel ${c + 1}")
+    }
+
+    fun scanMidiHardware() {
+        val msg = midiEngine.scanAllMidiDevices()
+        _uiState.update { it.copy(midiScanSummary = msg) }
+        postToast(msg)
+    }
+
+    fun sendMidiTestMessage() {
+        val tx = _uiState.value.settings.midiTxChannel
+        viewModelScope.launch {
+            midiEngine.sendNoteOn(60, 100, tx)
+            midiEngine.sendControlChange(1, 64, tx)
+            delay(250L)
+            midiEngine.sendNoteOff(60, tx)
+            midiEngine.sendControlChange(1, 0, tx)
+            postToast("Sent MIDI Test C4 + Mod on Ch ${tx + 1}")
+        }
+    }
+
+    // --- MUSIC LIBRARY & FALLING NOTES PLAYER ---
+    fun toggleFavoriteSong(songId: String) {
+        val isFav = songId in favoriteSongIds.value
+        viewModelScope.launch { repository.toggleFavoriteSong(songId, isFav) }
+    }
+
+    fun toSongItem(entity: CustomSongEntity): SongItem = SongItem(
+        id = entity.id,
+        title = entity.title,
+        composer = "Imported MIDI",
+        genre = "Custom",
+        bpm = entity.bpm,
+        difficulty = "Custom",
+        notes = repository.decodeSongNotes(entity.eventsJson),
+        isCustomImported = true
+    )
+
+    fun deleteCustomSong(id: String) {
+        if (_uiState.value.activeSong?.id == id) stopSongPlayback()
+        viewModelScope.launch { repository.deleteCustomSong(id) }
+    }
+
+    fun selectAndPlaySong(song: SongItem, waitMode: Boolean = false) {
+        stopSongPlayback()
+        viewModelScope.launch { repository.recordRecentSong(song.id) }
+        _uiState.update {
+            it.copy(
+                activeSong = song,
+                isSongPlaying = true,
+                songPaused = false,
+                songPositionMs = 0L,
+                songWaitMode = waitMode,
+                bpm = song.bpm
+            )
+        }
+        startSongLoop(song)
+    }
+
+    fun toggleSongPlayPause() {
+        val st = _uiState.value
+        val song = st.activeSong ?: return
+        if (!st.isSongPlaying) {
+            selectAndPlaySong(song, st.songWaitMode)
+            return
+        }
+        _uiState.update { it.copy(songPaused = !it.songPaused) }
+    }
+
+    fun stopSongPlayback() {
+        songJob?.cancel()
+        songJob = null
+        pendingWaitNotes.clear()
+        _uiState.update {
+            it.copy(
+                isSongPlaying = false,
+                songPaused = false,
+                songPositionMs = 0L,
+                highlightedGuideNotes = emptySet()
+            )
+        }
+    }
+
+    fun seekSongMs(ms: Long) {
+        val song = _uiState.value.activeSong ?: return
+        val maxMs = (song.notes.maxOfOrNull { it.startMs + it.durationMs } ?: 4000L)
+        _uiState.update { it.copy(songPositionMs = ms.coerceIn(0L, maxMs)) }
+    }
+
+    fun setSongSpeedRatio(speed: Float) {
+        _uiState.update { it.copy(songSpeedRatio = speed.coerceIn(0.5f, 1.5f)) }
+    }
+
+    fun toggleSongWaitMode() {
+        val next = !_uiState.value.songWaitMode
+        if (!next) pendingWaitNotes.clear()
+        _uiState.update { it.copy(songWaitMode = next, highlightedGuideNotes = if (!next) emptySet() else it.highlightedGuideNotes) }
+    }
+
+    private fun startSongLoop(song: SongItem) {
+        songJob?.cancel()
+        pendingWaitNotes.clear()
+        songJob = viewModelScope.launch {
+            val totalMs = (song.notes.maxOfOrNull { it.startMs + it.durationMs } ?: 4000L) + 600L
+            val triggeredIdx = mutableSetOf<Int>()
+            val activeReleaseList = mutableListOf<Pair<Int, Long>>() // midi to releaseAtSongMs
+            var posMs = _uiState.value.songPositionMs
+            var lastTickWall = System.currentTimeMillis()
+            val tickDelayMs = 30L
+            while (isActive && _uiState.value.isSongPlaying) {
+                val st = _uiState.value
+                val nowWall = System.currentTimeMillis()
+                val wallDelta = (nowWall - lastTickWall).coerceIn(0L, 120L)
+                lastTickWall = nowWall
+
+                if (st.songPaused || (st.songWaitMode && pendingWaitNotes.isNotEmpty())) {
+                    delay(tickDelayMs)
+                    continue
+                }
+
+                // Detect external manual seek backwards
+                if (posMs > st.songPositionMs + 400L || posMs + 400L < st.songPositionMs) {
+                    posMs = st.songPositionMs
+                    triggeredIdx.clear()
+                    song.notes.forEachIndexed { i, n -> if (n.startMs < posMs) triggeredIdx.add(i) }
+                }
+
+                val nextPosMs = posMs + (wallDelta * st.songSpeedRatio).toLong()
+                val hMode = st.settings.handMode
+                val tone = st.primaryTone
+
+                song.notes.forEachIndexed { idx, note ->
+                    if (idx !in triggeredIdx && note.startMs <= nextPosMs) {
+                        triggeredIdx.add(idx)
+                        val isPracticeTargetHand = when (hMode) {
+                            HandMode.BOTH -> true
+                            HandMode.LEFT_HAND -> note.hand == 1
+                            HandMode.RIGHT_HAND -> note.hand == 0
+                        }
+                        if (st.songWaitMode && isPracticeTargetHand) {
+                            pendingWaitNotes.add(note.midi)
+                            _uiState.update { it.copy(highlightedGuideNotes = pendingWaitNotes.toSet()) }
+                        } else {
+                            audioEngine.noteOn(note.midi, note.velocity, tone, gainMultiplier = if (isPracticeTargetHand) 0.9f else 0.58f)
+                            activeReleaseList.add(note.midi to (note.startMs + note.durationMs))
+                        }
+                    }
+                }
+
+                val iterator = activeReleaseList.iterator()
+                while (iterator.hasNext()) {
+                    val (midi, endAt) = iterator.next()
+                    if (nextPosMs >= endAt) {
+                        audioEngine.noteOff(midi, tone.id)
+                        iterator.remove()
+                    }
+                }
+
+                posMs = nextPosMs
+                _uiState.update { it.copy(songPositionMs = posMs) }
+                if (posMs >= totalMs) {
+                    stopSongPlayback()
+                    break
+                }
+                delay(tickDelayMs)
+            }
+            activeReleaseList.forEach { (midi, _) -> audioEngine.noteOff(midi) }
+        }
+    }
+
     fun importMidiFile(uri: Uri) {
+        importCustomMidiSong(uri, playImmediately = true)
+    }
+
+    fun importCustomMidiSong(uri: Uri, playImmediately: Boolean = false) {
         val app = getApplication<Application>()
         viewModelScope.launch {
             val events = withContext(Dispatchers.IO) {
@@ -1514,16 +2180,53 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
                 postToast("No playable notes found in MIDI file")
                 return@launch
             }
-            postToast("Playing imported MIDI (${events.size} events)")
-            val start = System.currentTimeMillis()
-            for (ev in events.take(240)) {
-                val waitMs = (ev.timestampMs - (System.currentTimeMillis() - start)).coerceAtLeast(0L)
-                if (waitMs > 0) delay(waitMs.coerceAtMost(1500L))
+            // Convert raw noteOn/noteOff MIDI events into SongNotes
+            val openNotes = mutableMapOf<Int, Pair<Long, Float>>()
+            val songNotes = mutableListOf<SongNote>()
+            for (ev in events) {
                 if (ev.type == 0x90 && ev.data2 > 0) {
-                    triggerMidiNoteOn(ev.data1, ev.data2 / 127f, sendOut = false)
+                    openNotes[ev.data1] = ev.timestampMs to (ev.data2 / 127f)
                 } else if (ev.type == 0x80 || (ev.type == 0x90 && ev.data2 == 0)) {
-                    triggerMidiNoteOff(ev.data1, sendOut = false)
+                    val started = openNotes.remove(ev.data1) ?: continue
+                    val dur = (ev.timestampMs - started.first).coerceIn(120L, 4000L)
+                    songNotes.add(
+                        SongNote(
+                            midi = ev.data1,
+                            startMs = started.first,
+                            durationMs = dur,
+                            velocity = started.second,
+                            hand = if (ev.data1 < 60) 1 else 0
+                        )
+                    )
                 }
+            }
+            openNotes.forEach { (midi, started) ->
+                songNotes.add(SongNote(midi = midi, startMs = started.first, durationMs = 400L, velocity = started.second, hand = if (midi < 60) 1 else 0))
+            }
+            val sortedNotes = songNotes.sortedBy { it.startMs }
+            val rawName = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: "Imported MIDI"
+            val songId = "custom_${System.currentTimeMillis()}"
+            repository.saveCustomSong(
+                CustomSongEntity(
+                    id = songId,
+                    title = rawName.ifBlank { "Imported MIDI" },
+                    bpm = _uiState.value.bpm,
+                    eventsJson = repository.encodeSongNotes(sortedNotes)
+                )
+            )
+            val song = SongItem(
+                id = songId,
+                title = rawName.ifBlank { "Imported MIDI" },
+                composer = "Imported MIDI",
+                genre = "Custom",
+                bpm = _uiState.value.bpm,
+                difficulty = "Custom",
+                notes = sortedNotes,
+                isCustomImported = true
+            )
+            postToast("Imported MIDI song \"$rawName\" (${sortedNotes.size} notes)")
+            if (playImmediately && sortedNotes.isNotEmpty()) {
+                selectAndPlaySong(song, waitMode = false)
             }
         }
     }
@@ -1627,14 +2330,234 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun triggerCrashRecoverySnapshot() {
+    // --- STUDIO CONFIGS, PROJECT BACKUP & HARDWARE ROUTING ---
+    fun saveStudioConfig(name: String) {
+        val clean = name.trim().ifEmpty { "${_uiState.value.primaryTone.name} Studio Setup" }
+        val json = buildFullProjectJson()
+        viewModelScope.launch {
+            repository.saveStudioConfig(clean, json)
+            maybeAutoBackup()
+            postToast("Saved Studio Configuration \"$clean\"")
+        }
+    }
+
+    fun loadStudioConfig(cfg: StudioConfigEntity) {
+        if (importProjectJson(cfg.configJson)) {
+            postToast("Loaded Studio Configuration: ${cfg.name}")
+        } else {
+            postToast("Could not load configuration")
+        }
+    }
+
+    fun deleteStudioConfig(id: Long) {
+        viewModelScope.launch { repository.deleteStudioConfig(id) }
+    }
+
+    fun buildFullProjectJson(): String {
         val st = _uiState.value
-        val json = JSONObject().apply {
-            put("toneId", st.primaryTone.id)
+        val prArr = JSONArray()
+        st.pianoRollNotes.forEach { n ->
+            prArr.put(JSONObject().apply {
+                put("midi", n.midi)
+                put("startStep", n.startStep)
+                put("lengthSteps", n.lengthSteps)
+                put("velocity", n.velocity.toDouble())
+                put("trackIndex", n.trackIndex)
+            })
+        }
+        val mixArr = JSONArray()
+        st.studioTracks.forEach { t ->
+            mixArr.put(JSONObject().apply {
+                put("id", t.id)
+                put("name", t.name)
+                put("volume", t.volume.toDouble())
+                put("muted", t.muted)
+                put("solo", t.solo)
+            })
+        }
+        return JSONObject().apply {
+            put("version", 3)
+            put("primaryToneId", st.primaryTone.id)
+            put("secondaryToneId", st.secondaryTone.id)
+            put("playMode", st.playMode.name)
+            put("splitNote", st.splitNote)
+            put("octaveShift", st.octaveShift)
+            put("transpose", st.transpose)
             put("bpm", st.bpm)
-            put("scene", st.sceneMode.name)
+            put("timeSignature", st.timeSignature)
+            put("swingPct", st.swingPct)
+            put("rhythmId", st.selectedRhythm.id)
+            put("effects", JSONObject(repository.encodeEffects(st.effects)))
+            put("synthDesign", JSONObject(repository.encodeSynthDesign(st.synthDesign)))
+            put("pianoRoll", prArr)
+            put("studioMixer", mixArr)
             put("timestamp", System.currentTimeMillis())
         }.toString()
+    }
+
+    fun importProjectJson(json: String): Boolean {
+        return try {
+            val o = JSONObject(json)
+            val pTone = SynthCatalog.findById(o.optString("primaryToneId", _uiState.value.primaryTone.id))
+            val sTone = SynthCatalog.findById(o.optString("secondaryToneId", _uiState.value.secondaryTone.id))
+            val mode = runCatching { PlayMode.valueOf(o.optString("playMode")) }.getOrDefault(PlayMode.SINGLE)
+            val fx = o.optJSONObject("effects")?.let { repository.decodeEffects(it.toString()) } ?: _uiState.value.effects
+            val sd = o.optJSONObject("synthDesign")?.let { repository.decodeSynthDesign(it.toString()) } ?: _uiState.value.synthDesign
+            val rId = o.optString("rhythmId", _uiState.value.selectedRhythm.id)
+            val rhythm = SynthCatalog.defaultRhythms.firstOrNull { it.id == rId } ?: _uiState.value.selectedRhythm
+            val prList = o.optJSONArray("pianoRoll")?.let { arr ->
+                List(arr.length()) { idx ->
+                    val n = arr.getJSONObject(idx)
+                    PianoRollNote(
+                        id = nextPianoRollId++,
+                        midi = n.optInt("midi", 60),
+                        startStep = n.optInt("startStep", 0),
+                        lengthSteps = n.optInt("lengthSteps", 1),
+                        velocity = n.optDouble("velocity", 0.8).toFloat(),
+                        trackIndex = n.optInt("trackIndex", 0)
+                    )
+                }
+            } ?: _uiState.value.pianoRollNotes
+            val mixer = o.optJSONArray("studioMixer")?.let { arr ->
+                List(arr.length()) { idx ->
+                    val t = arr.getJSONObject(idx)
+                    TrackMixerState(
+                        id = t.optInt("id", idx),
+                        name = t.optString("name", "Track ${idx + 1}"),
+                        volume = t.optDouble("volume", 1.0).toFloat(),
+                        muted = t.optBoolean("muted", false),
+                        solo = t.optBoolean("solo", false)
+                    )
+                }
+            } ?: _uiState.value.studioTracks
+            audioEngine.updateEffects(fx)
+            audioEngine.updateSynthDesign(sd)
+            syncStudioTrackGains(mixer)
+            _uiState.update {
+                it.copy(
+                    primaryTone = pTone,
+                    secondaryTone = sTone,
+                    activeCategory = pTone.category,
+                    presetName = pTone.name,
+                    playMode = mode,
+                    splitNote = o.optInt("splitNote", it.splitNote),
+                    octaveShift = o.optInt("octaveShift", it.octaveShift),
+                    transpose = o.optInt("transpose", it.transpose),
+                    bpm = o.optInt("bpm", it.bpm).coerceIn(40, 220),
+                    timeSignature = o.optString("timeSignature", it.timeSignature),
+                    swingPct = o.optInt("swingPct", it.swingPct),
+                    selectedRhythm = rhythm,
+                    effects = fx,
+                    synthDesign = sd,
+                    pianoRollNotes = prList,
+                    studioTracks = mixer
+                )
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun exportProjectToUri(uri: Uri) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val json = buildFullProjectJson()
+            val ok = withContext(Dispatchers.IO) {
+                try {
+                    app.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray())
+                    } != null
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            postToast(if (ok) "Exported project JSON" else "Project export failed")
+        }
+    }
+
+    fun importProjectFromUri(uri: Uri) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val json = withContext(Dispatchers.IO) {
+                try {
+                    app.contentResolver.openInputStream(uri)?.use { String(it.readBytes()) }
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (json != null && importProjectJson(json)) {
+                postToast("Imported workstation project!")
+            } else {
+                postToast("Invalid project file")
+            }
+        }
+    }
+
+    private fun maybeAutoBackup() {
+        if (!_uiState.value.settings.autoBackupEnabled) return
+        repository.saveCrashRecoverySnapshot(buildFullProjectJson())
+        _uiState.update { it.copy(lastAutosaveMs = System.currentTimeMillis()) }
+    }
+
+    fun onAudioFocusChanged(focusChange: Int) {
+        when (focusChange) {
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                audioEngine.focusDuckGain = 0.25f
+            }
+            AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                audioEngine.focusDuckGain = 0f
+                if (_uiState.value.isRhythmPlaying) _uiState.update { it.copy(isRhythmPaused = true) }
+                if (_uiState.value.isSongPlaying) _uiState.update { it.copy(songPaused = true) }
+                audioEngine.panic()
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                audioEngine.focusDuckGain = 1.0f
+            }
+        }
+    }
+
+    fun onAppLifecycleChanged(isForeground: Boolean) {
+        if (isForeground) {
+            audioEngine.start()
+            refreshAudioOutputRoute()
+        } else if (!_uiState.value.settings.backgroundAudio) {
+            if (_uiState.value.isRhythmPlaying) stopRhythm()
+            if (_uiState.value.isSongPlaying) stopSongPlayback()
+            audioEngine.panic()
+            audioEngine.stop()
+        }
+    }
+
+    fun refreshAudioOutputRoute() {
+        val mgr = getApplication<Application>().getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val route = if (mgr == null) {
+            "Audio Device Unavailable"
+        } else {
+            val outputs = mgr.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            val bt = outputs.firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP ||
+                    it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
+                    (Build.VERSION.SDK_INT >= 31 && it.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+            }
+            val usb = outputs.firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+            }
+            val wired = outputs.firstOrNull {
+                it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET
+            }
+            when {
+                usb != null -> "USB Audio (${usb.productName})"
+                bt != null -> "Bluetooth Audio (${bt.productName})"
+                wired != null -> "Wired Headphones"
+                else -> "Built-in Speaker"
+            }
+        }
+        _uiState.update { it.copy(audioOutputRoute = route) }
+    }
+
+    fun triggerCrashRecoverySnapshot() {
+        val json = buildFullProjectJson()
         repository.saveCrashRecoverySnapshot(json)
         _uiState.update { it.copy(lastAutosaveMs = System.currentTimeMillis()) }
         postToast("Workspace backup snapshot saved")
@@ -1645,6 +2568,8 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
         val next = transform(_uiState.value.settings)
         repository.saveSettings(next)
         audioEngine.maxPolyphony = next.polyphony
+        midiEngine.midiChannelFilter = next.midiRxChannel
+        midiEngine.midiOutputChannel = next.midiTxChannel
         if (next.sampleRate != audioEngine.sampleRate || next.bufferFrames != audioEngine.bufferFrames) {
             audioEngine.reconfigure(next.sampleRate, next.bufferFrames)
         }
@@ -1654,6 +2579,8 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
     fun resetAllSettings() {
         val defaults = repository.resetSettings()
         audioEngine.maxPolyphony = defaults.polyphony
+        midiEngine.midiChannelFilter = defaults.midiRxChannel
+        midiEngine.midiOutputChannel = defaults.midiTxChannel
         audioEngine.reconfigure(defaults.sampleRate, defaults.bufferFrames)
         _uiState.update { it.copy(settings = defaults) }
         postToast("Settings reset to factory defaults")

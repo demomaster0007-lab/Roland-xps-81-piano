@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Loop
@@ -36,7 +39,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -79,15 +84,31 @@ fun RecordingStudioScreen(
     val chassis = LocalSynthChassis.current
     val context = LocalContext.current
     var renameTarget by remember { mutableStateOf<RecordingEntity?>(null) }
+    var pendingExportRec by remember { mutableStateOf<RecordingEntity?>(null) }
+
+    val wavExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/wav")) { uri ->
+        val rec = pendingExportRec
+        if (uri != null && rec != null) {
+            viewModel.exportRecordingWavToUri(rec, uri)
+        }
+        pendingExportRec = null
+    }
+    val midiExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/midi")) { uri ->
+        val rec = pendingExportRec
+        if (uri != null && rec != null) {
+            viewModel.exportRecordingMidiToUri(rec, uri)
+        }
+        pendingExportRec = null
+    }
 
     Column(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
             .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Text("RECORDING STUDIO", style = MaterialTheme.typography.headlineMedium, color = SilkScreenWhite)
+        Text("RECORDING STUDIO", style = MaterialTheme.typography.headlineMedium, color = chassis.screenTitleColor)
 
         // Transport Deck Card
         Column(
@@ -166,6 +187,14 @@ fun RecordingStudioScreen(
                     modifier = Modifier.weight(1f)
                 )
                 HardwareLedButton(
+                    label = "OVERDUB",
+                    active = state.overdubLoopEnabled,
+                    onClick = viewModel::toggleOverdubLoop,
+                    ledColor = LedGreenOn,
+                    modifier = Modifier.weight(1f),
+                    testTag = "studio_overdub_btn"
+                )
+                HardwareLedButton(
                     label = "LOOP PLAY",
                     active = state.loopPlayback,
                     onClick = viewModel::toggleLoopPlayback,
@@ -182,8 +211,58 @@ fun RecordingStudioScreen(
             }
         }
 
+        // 4-Track Live & Overdub Studio Mixer
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(PanelMatte)
+                .border(1.dp, MetalBezel, RoundedCornerShape(12.dp))
+                .padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text("4-TRACK STUDIO MIXER", style = MaterialTheme.typography.labelLarge, color = SilkScreenDim)
+            state.studioTracks.forEach { track ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = track.name,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = SilkScreenWhite,
+                        modifier = Modifier.width(86.dp),
+                        maxLines = 1
+                    )
+                    Slider(
+                        value = track.volume,
+                        onValueChange = { viewModel.updateStudioTrackVolume(track.id, it) },
+                        valueRange = 0f..1.2f,
+                        modifier = Modifier.weight(1f)
+                    )
+                    HardwareLedButton(
+                        label = "M",
+                        active = track.muted,
+                        onClick = { viewModel.toggleStudioTrackMute(track.id) },
+                        ledColor = LedRedOn,
+                        modifier = Modifier.width(44.dp),
+                        testTag = "mix_mute_${track.id}"
+                    )
+                    HardwareLedButton(
+                        label = "S",
+                        active = track.solo,
+                        onClick = { viewModel.toggleStudioTrackSolo(track.id) },
+                        ledColor = LedAmberOn,
+                        modifier = Modifier.width(44.dp),
+                        testTag = "mix_solo_${track.id}"
+                    )
+                }
+            }
+        }
+
         // Recorded Multi-Track Takes List
-        Text("SAVED TAKES (${recordings.size})", style = MaterialTheme.typography.labelLarge, color = SilkScreenDim)
+        Text("SAVED TAKES (${recordings.size})", style = MaterialTheme.typography.labelLarge, color = chassis.screenSubTextColor)
 
         if (recordings.isEmpty()) {
             Box(
@@ -213,53 +292,84 @@ fun RecordingStudioScreen(
             ) {
                 items(recordings, key = { it.id }) { rec ->
                     val isPlaying = state.playingRecordingId == rec.id && !state.isPlaybackPaused
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
                             .background(PanelMatte)
                             .border(1.dp, if (isPlaying) LedGreenOn else MetalBezel, RoundedCornerShape(10.dp))
                             .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        IconButton(onClick = { viewModel.playOrPauseRecording(rec) }) {
-                            Icon(
-                                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                contentDescription = "Play or pause recording",
-                                tint = if (isPlaying) LedGreenOn else LedCyanOn
-                            )
-                        }
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(rec.title, style = MaterialTheme.typography.titleSmall, color = SilkScreenWhite, maxLines = 1)
-                            Text(
-                                "${formatDuration(rec.durationMs)} · ${rec.bpm} BPM · ${rec.eventCount} MIDI ev",
-                                fontFamily = ShareTechMonoFontFamily,
-                                fontSize = 9.sp,
-                                color = chassis.lcdTextDim
-                            )
-                            Text(rec.tracksSummary, style = MaterialTheme.typography.bodySmall, color = SilkScreenDim, maxLines = 1)
-                        }
-                        IconButton(onClick = { renameTarget = rec }) {
-                            Icon(Icons.Default.Edit, contentDescription = "Rename take", tint = SilkScreenDim)
-                        }
-                        IconButton(onClick = {
-                            val file = File(rec.wavPath)
-                            if (file.exists()) {
-                                val share = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_SUBJECT, rec.title)
-                                    putExtra(
-                                        Intent.EXTRA_TEXT,
-                                        "RedStage X Take: ${rec.title}\nDuration: ${formatDuration(rec.durationMs)}\nBPM: ${rec.bpm}\nTracks: ${rec.tracksSummary}\nMIDI events: ${rec.eventCount}"
-                                    )
-                                }
-                                context.startActivity(Intent.createChooser(share, "Share Take Info"))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(onClick = { viewModel.playOrPauseRecording(rec) }) {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = "Play or pause recording",
+                                    tint = if (isPlaying) LedGreenOn else LedCyanOn
+                                )
                             }
-                        }) {
-                            Icon(Icons.Default.Share, contentDescription = "Share recording details", tint = LedCyanOn)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(rec.title, style = MaterialTheme.typography.titleSmall, color = SilkScreenWhite, maxLines = 1)
+                                Text(
+                                    "${formatDuration(rec.durationMs)} · ${rec.bpm} BPM · ${rec.eventCount} MIDI ev",
+                                    fontFamily = ShareTechMonoFontFamily,
+                                    fontSize = 9.sp,
+                                    color = chassis.lcdTextDim
+                                )
+                                Text(rec.tracksSummary, style = MaterialTheme.typography.bodySmall, color = SilkScreenDim, maxLines = 1)
+                            }
+                            IconButton(onClick = { renameTarget = rec }) {
+                                Icon(Icons.Default.Edit, contentDescription = "Rename take", tint = SilkScreenDim)
+                            }
+                            IconButton(onClick = {
+                                val file = File(rec.wavPath)
+                                if (file.exists()) {
+                                    val share = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_SUBJECT, rec.title)
+                                        putExtra(
+                                            Intent.EXTRA_TEXT,
+                                            "RedStage X Take: ${rec.title}\nDuration: ${formatDuration(rec.durationMs)}\nBPM: ${rec.bpm}\nTracks: ${rec.tracksSummary}\nMIDI events: ${rec.eventCount}"
+                                        )
+                                    }
+                                    context.startActivity(Intent.createChooser(share, "Share Take Info"))
+                                }
+                            }) {
+                                Icon(Icons.Default.Share, contentDescription = "Share recording details", tint = LedCyanOn)
+                            }
+                            IconButton(onClick = { viewModel.deleteRecording(rec) }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete recording", tint = LedRedOn)
+                            }
                         }
-                        IconButton(onClick = { viewModel.deleteRecording(rec) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Delete recording", tint = LedRedOn)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = {
+                                    pendingExportRec = rec
+                                    val clean = rec.title.replace("[^A-Za-z0-9_\\-]".toRegex(), "_")
+                                    wavExportLauncher.launch("${clean}.wav")
+                                },
+                                modifier = Modifier.weight(1f).height(48.dp)
+                            ) {
+                                Icon(Icons.Default.Download, contentDescription = "Export WAV", tint = LedGreenOn)
+                                Spacer(Modifier.width(4.dp))
+                                Text("EXPORT WAV")
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    pendingExportRec = rec
+                                    val clean = rec.title.replace("[^A-Za-z0-9_\\-]".toRegex(), "_")
+                                    midiExportLauncher.launch("${clean}.mid")
+                                },
+                                modifier = Modifier.weight(1f).height(48.dp)
+                            ) {
+                                Icon(Icons.Default.Download, contentDescription = "Export MIDI", tint = LedAmberOn)
+                                Spacer(Modifier.width(4.dp))
+                                Text("EXPORT MIDI")
+                            }
                         }
                     }
                 }

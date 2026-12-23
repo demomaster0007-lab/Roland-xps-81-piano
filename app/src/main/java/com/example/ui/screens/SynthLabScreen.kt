@@ -91,12 +91,12 @@ fun SynthLabScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column {
-                Text("SYNTH LAB & DSP DESIGN", style = MaterialTheme.typography.titleLarge, color = SilkScreenWhite)
+                Text("SYNTH LAB & DSP DESIGN", style = MaterialTheme.typography.titleLarge, color = chassis.screenTitleColor)
                 Text(
                     "Engine: ${sd.engineMode.label} · Unison ${sd.unisonVoices}x · Steal: ${sd.voiceStealPolicy.label}",
                     fontFamily = ShareTechMonoFontFamily,
                     fontSize = 11.sp,
-                    color = chassis.lcdText
+                    color = chassis.screenSubTextColor
                 )
             }
             Button(

@@ -5,11 +5,14 @@ import com.example.audio.AudioPadItem
 import com.example.audio.DelayMode
 import com.example.audio.EffectsConfig
 import com.example.audio.FilterMode
+import com.example.audio.HandMode
 import com.example.audio.KeyboardLayout
+import com.example.audio.KeyboardShortcutAction
 import com.example.audio.LfoDestination
 import com.example.audio.OscWaveform
 import com.example.audio.PadSoundType
 import com.example.audio.ReverbType
+import com.example.audio.SongNote
 import com.example.audio.SynthCatalog
 import com.example.audio.SynthDesignConfig
 import com.example.audio.SynthEngineMode
@@ -39,7 +42,19 @@ data class SynthSettings(
     val animationIntensity: Float = 1.0f,
     val uiScale: Float = 1.0f,
     val midiClockSync: Boolean = true,
-    val safeMode: Boolean = false
+    val safeMode: Boolean = false,
+    // Upgraded Workstation controls
+    val keySensitivity: Float = 1.0f,
+    val handMode: HandMode = HandMode.BOTH,
+    val autoBackupEnabled: Boolean = true,
+    val midiRxChannel: Int = -1,
+    val midiTxChannel: Int = 0,
+    val shortcutSlots: List<KeyboardShortcutAction> = listOf(
+        KeyboardShortcutAction.TOGGLE_RHYTHM,
+        KeyboardShortcutAction.TOGGLE_SUSTAIN,
+        KeyboardShortcutAction.TOGGLE_SPLIT,
+        KeyboardShortcutAction.PANIC
+    )
 )
 
 class SynthRepository(private val context: Context) {
@@ -57,6 +72,10 @@ class SynthRepository(private val context: Context) {
     val practiceRecords: Flow<List<PracticeRecordEntity>> = dao.observePracticeRecords()
     val sequencerProjects: Flow<List<SequencerProjectEntity>> = dao.observeSequencerProjects()
     val installedPacks: Flow<List<String>> = dao.observeInstalledPacks()
+    val favoriteSongs: Flow<List<String>> = dao.observeFavoriteSongs()
+    val recentSongs: Flow<List<String>> = dao.observeRecentSongs()
+    val customSongs: Flow<List<CustomSongEntity>> = dao.observeCustomSongs()
+    val studioConfigs: Flow<List<StudioConfigEntity>> = dao.observeStudioConfigs()
 
     val recordingsDir: File by lazy {
         File(context.filesDir, "recordings").apply { mkdirs() }
@@ -147,6 +166,64 @@ class SynthRepository(private val context: Context) {
         else dao.markPackInstalled(DownloadedPackEntity(packId))
     }
 
+    // Songs & Studio Configs
+    suspend fun toggleFavoriteSong(songId: String, currentlyFavorite: Boolean) {
+        if (currentlyFavorite) dao.removeFavoriteSong(songId)
+        else dao.addFavoriteSong(FavoriteSongEntity(songId))
+    }
+
+    suspend fun recordRecentSong(songId: String) {
+        dao.upsertRecentSong(RecentSongEntity(songId))
+    }
+
+    suspend fun saveCustomSong(song: CustomSongEntity) {
+        dao.insertCustomSong(song)
+    }
+
+    suspend fun deleteCustomSong(id: String) {
+        dao.deleteCustomSong(id)
+    }
+
+    suspend fun saveStudioConfig(name: String, configJson: String): Long {
+        return dao.insertStudioConfig(StudioConfigEntity(name = name, configJson = configJson))
+    }
+
+    suspend fun deleteStudioConfig(id: Long) {
+        dao.deleteStudioConfig(id)
+    }
+
+    fun encodeSongNotes(notes: List<SongNote>): String {
+        val arr = JSONArray()
+        notes.forEach { n ->
+            arr.put(JSONObject().apply {
+                put("midi", n.midi)
+                put("startMs", n.startMs)
+                put("durationMs", n.durationMs)
+                put("velocity", n.velocity.toDouble())
+                put("hand", n.hand)
+            })
+        }
+        return arr.toString()
+    }
+
+    fun decodeSongNotes(json: String): List<SongNote> {
+        return try {
+            val arr = JSONArray(json)
+            List(arr.length()) { i ->
+                val o = arr.getJSONObject(i)
+                SongNote(
+                    midi = o.optInt("midi", 60),
+                    startMs = o.optLong("startMs", 0L),
+                    durationMs = o.optLong("durationMs", 400L),
+                    velocity = o.optDouble("velocity", 0.82).toFloat(),
+                    hand = o.optInt("hand", 0)
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     suspend fun savePadPreset(name: String, pads: List<AudioPadItem>): Long {
         val arr = JSONArray()
         pads.forEach { p ->
@@ -212,8 +289,31 @@ class SynthRepository(private val context: Context) {
             animationIntensity = prefs.getFloat("anim_intensity", 1.0f),
             uiScale = prefs.getFloat("ui_scale", 1.0f),
             midiClockSync = prefs.getBoolean("midi_clock_sync", true),
-            safeMode = prefs.getBoolean("safe_mode", false)
+            safeMode = prefs.getBoolean("safe_mode", false),
+            keySensitivity = prefs.getFloat("key_sensitivity", 1.0f).coerceIn(0.5f, 1.8f),
+            handMode = runCatching {
+                HandMode.valueOf(prefs.getString("hand_mode", HandMode.BOTH.name)!!)
+            }.getOrDefault(HandMode.BOTH),
+            autoBackupEnabled = prefs.getBoolean("auto_backup", true),
+            midiRxChannel = prefs.getInt("midi_rx_ch", -1).coerceIn(-1, 15),
+            midiTxChannel = prefs.getInt("midi_tx_ch", 0).coerceIn(0, 15),
+            shortcutSlots = decodeShortcuts(prefs.getString("shortcut_slots", null))
         )
+    }
+
+    private fun decodeShortcuts(csv: String?): List<KeyboardShortcutAction> {
+        val defaults = listOf(
+            KeyboardShortcutAction.TOGGLE_RHYTHM,
+            KeyboardShortcutAction.TOGGLE_SUSTAIN,
+            KeyboardShortcutAction.TOGGLE_SPLIT,
+            KeyboardShortcutAction.PANIC
+        )
+        if (csv.isNullOrBlank()) return defaults
+        val parsed = csv.split(",").mapIndexedNotNull { idx, token ->
+            runCatching { KeyboardShortcutAction.valueOf(token.trim()) }.getOrNull()
+                ?: defaults.getOrNull(idx)
+        }
+        return if (parsed.size == 4) parsed else defaults
     }
 
     fun saveSettings(s: SynthSettings) {
@@ -235,6 +335,12 @@ class SynthRepository(private val context: Context) {
             .putFloat("ui_scale", s.uiScale)
             .putBoolean("midi_clock_sync", s.midiClockSync)
             .putBoolean("safe_mode", s.safeMode)
+            .putFloat("key_sensitivity", s.keySensitivity)
+            .putString("hand_mode", s.handMode.name)
+            .putBoolean("auto_backup", s.autoBackupEnabled)
+            .putInt("midi_rx_ch", s.midiRxChannel)
+            .putInt("midi_tx_ch", s.midiTxChannel)
+            .putString("shortcut_slots", s.shortcutSlots.joinToString(",") { it.name })
             .apply()
     }
 

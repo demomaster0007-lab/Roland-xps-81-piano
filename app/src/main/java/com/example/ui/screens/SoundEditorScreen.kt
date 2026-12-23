@@ -92,12 +92,12 @@ fun SoundEditorScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("SOUND & FX EDITOR", style = MaterialTheme.typography.headlineMedium, color = SilkScreenWhite)
+                    Text("SOUND & FX EDITOR", style = MaterialTheme.typography.headlineMedium, color = chassis.screenTitleColor)
                     Text(
                         "${state.primaryTone.name} · ${state.primaryTone.arch.name.replace('_', ' ')}",
                         fontFamily = ShareTechMonoFontFamily,
                         fontSize = 10.sp,
-                        color = chassis.lcdText
+                        color = chassis.screenSubTextColor
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

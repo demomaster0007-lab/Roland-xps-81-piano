@@ -6,6 +6,10 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -102,6 +106,11 @@ import com.example.ui.theme.SilkScreenWhite
 class MainActivity : ComponentActivity() {
     private var audioManager: AudioManager? = null
     private var focusRequest: AudioFocusRequest? = null
+    private var focusCallback: ((Int) -> Unit)? = null
+
+    private val afChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
+        focusCallback?.invoke(focusChange)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -115,6 +124,24 @@ class MainActivity : ComponentActivity() {
         setContent {
             val vm: SynthViewModel = viewModel()
             val state by vm.uiState.collectAsStateWithLifecycle()
+            val lifecycleOwner = LocalLifecycleOwner.current
+
+            DisposableEffect(vm) {
+                focusCallback = vm::onAudioFocusChanged
+                onDispose { focusCallback = null }
+            }
+
+            DisposableEffect(lifecycleOwner, vm) {
+                val observer = LifecycleEventObserver { _, event ->
+                    when (event) {
+                        Lifecycle.Event.ON_START -> vm.onAppLifecycleChanged(true)
+                        Lifecycle.Event.ON_STOP -> vm.onAppLifecycleChanged(false)
+                        else -> {}
+                    }
+                }
+                lifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+            }
 
             RedStageXTheme(
                 themeMode = state.settings.themeMode,
@@ -137,19 +164,22 @@ class MainActivity : ComponentActivity() {
                         .build()
                 )
                 .setAcceptsDelayedFocusGain(true)
-                .setOnAudioFocusChangeListener { }
+                .setOnAudioFocusChangeListener(afChangeListener)
                 .build()
             focusRequest = req
             mgr.requestAudioFocus(req)
         } else {
             @Suppress("DEPRECATION")
-            mgr.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
+            mgr.requestAudioFocus(afChangeListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
         }
     }
 
     override fun onDestroy() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             focusRequest?.let { audioManager?.abandonAudioFocusRequest(it) }
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager?.abandonAudioFocus(afChangeListener)
         }
         super.onDestroy()
     }
@@ -191,6 +221,10 @@ private fun RedStageApp(viewModel: SynthViewModel) {
     val practiceRecords by viewModel.practiceRecords.collectAsStateWithLifecycle()
     val sequencerProjects by viewModel.sequencerProjects.collectAsStateWithLifecycle()
     val installedPackIds by viewModel.installedPackIds.collectAsStateWithLifecycle()
+    val favoriteSongIds by viewModel.favoriteSongIds.collectAsStateWithLifecycle()
+    val recentSongIds by viewModel.recentSongIds.collectAsStateWithLifecycle()
+    val customSongs by viewModel.customSongs.collectAsStateWithLifecycle()
+    val studioConfigs by viewModel.studioConfigs.collectAsStateWithLifecycle()
     val midiDevices by viewModel.midiEngine.devices.collectAsStateWithLifecycle()
     val midiStatus by viewModel.midiEngine.status.collectAsStateWithLifecycle()
     val midiLog by viewModel.midiEngine.monitorLog.collectAsStateWithLifecycle()
@@ -260,6 +294,7 @@ private fun RedStageApp(viewModel: SynthViewModel) {
                             onToggleSolo = viewModel::toggleDrumSolo,
                             onTogglePianoRoll = viewModel::togglePianoRollNote,
                             onGenerateBassline = viewModel::generateBasslineForArranger,
+                            onGenerateProgression = viewModel::generateOfflineProgression,
                             onClearPianoRoll = viewModel::clearPianoRoll,
                             onSetChordInversion = viewModel::setChordInversion,
                             onToggleChordHold = viewModel::toggleChordHold,
@@ -291,11 +326,24 @@ private fun RedStageApp(viewModel: SynthViewModel) {
                             practiceRecords = practiceRecords,
                             onStartLesson = viewModel::startLesson,
                             onStopLesson = viewModel::stopLesson,
+                            onPlayDemo = viewModel::playLessonDemo,
+                            onSetPracticeSpeed = viewModel::setPracticeSpeed,
+                            onStartTrainer = viewModel::startTrainer,
+                            onReplayTrainer = viewModel::replayTrainerPrompt,
+                            onSubmitTrainerAnswer = viewModel::submitTrainerAnswer,
                             onKeyTap = { midi -> viewModel.onKeyPressed(midi) }
                         )
                         AppSection.RECORDING_STUDIO -> RecordingStudioScreen(state, recordings, peakLevel, viewModel)
                         AppSection.MIDI -> MidiScreen(state, midiDevices, midiStatus, midiLog, midiMappings, viewModel)
-                        AppSection.SOUND_LIBRARY -> SoundLibraryScreen(state, userPresets, viewModel)
+                        AppSection.SOUND_LIBRARY -> SoundLibraryScreen(
+                            state = state,
+                            userPresets = userPresets,
+                            favoriteSongIds = favoriteSongIds,
+                            recentSongIds = recentSongIds,
+                            customSongs = customSongs,
+                            studioConfigs = studioConfigs,
+                            viewModel = viewModel
+                        )
                         AppSection.AI_COMPOSER -> AiStudioScreen(state, aiState, viewModel)
                         AppSection.DIAGNOSTICS -> DiagnosticsScreen(
                             uiState = state,

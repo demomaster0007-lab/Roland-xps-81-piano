@@ -5,6 +5,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -91,18 +93,90 @@ fun MidiScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text("MIDI CONSOLE", style = MaterialTheme.typography.headlineMedium, color = SilkScreenWhite)
-                    Text(midiStatus.uppercase(), fontFamily = ShareTechMonoFontFamily, fontSize = 10.sp, color = if (midiStatus.startsWith("Connected")) LedGreenOn else chassis.lcdText)
+                    Text("MIDI CONSOLE", style = MaterialTheme.typography.headlineMedium, color = chassis.screenTitleColor)
+                    Text(midiStatus.uppercase(), fontFamily = ShareTechMonoFontFamily, fontSize = 10.sp, color = if (midiStatus.startsWith("Connected")) LedGreenOn else chassis.screenSubTextColor)
                 }
                 Row {
-                    IconButton(onClick = { viewModel.midiEngine.refreshDevices() }, modifier = Modifier.testTag("midi_refresh_btn")) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Scan MIDI devices", tint = SilkScreenWhite)
+                    IconButton(onClick = { viewModel.scanMidiHardware() }, modifier = Modifier.testTag("midi_refresh_btn")) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Scan USB and BLE MIDI devices", tint = chassis.screenTitleColor)
                     }
                     OutlinedButton(onClick = { midiPicker.launch(arrayOf("audio/midi", "audio/x-midi", "*/*")) }) {
                         Icon(Icons.Default.FileOpen, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
                         Text("IMPORT .MID")
                     }
+                }
+            }
+        }
+
+        // MIDI Channel Routing (RX Input + TX Output) & Bluetooth/USB Scan
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(PanelMatte)
+                    .border(1.dp, MetalBezel, RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("MIDI CHANNELS & BLE / USB PORT ROUTING", style = MaterialTheme.typography.labelLarge, color = SilkScreenDim)
+                Text("MIDI Input Channel (RX)", style = MaterialTheme.typography.bodySmall, color = SilkScreenDim)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    HardwareLedButton(
+                        label = "OMNI",
+                        active = state.settings.midiRxChannel == -1,
+                        onClick = { viewModel.setMidiRxChannel(-1) },
+                        ledColor = LedCyanOn,
+                        modifier = Modifier.width(64.dp),
+                        testTag = "midi_rx_omni"
+                    )
+                    for (ch in 0..15) {
+                        HardwareLedButton(
+                            label = "CH ${ch + 1}",
+                            active = state.settings.midiRxChannel == ch,
+                            onClick = { viewModel.setMidiRxChannel(ch) },
+                            ledColor = LedCyanOn,
+                            modifier = Modifier.width(58.dp)
+                        )
+                    }
+                }
+                Text("MIDI Output Channel (TX)", style = MaterialTheme.typography.bodySmall, color = SilkScreenDim)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    for (ch in 0..15) {
+                        HardwareLedButton(
+                            label = "CH ${ch + 1}",
+                            active = state.settings.midiTxChannel == ch,
+                            onClick = { viewModel.setMidiTxChannel(ch) },
+                            ledColor = LedAmberOn,
+                            modifier = Modifier.width(58.dp),
+                            testTag = "midi_tx_${ch + 1}"
+                        )
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = { viewModel.scanMidiHardware() },
+                        colors = ButtonDefaults.buttonColors(containerColor = CrimsonBright),
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) {
+                        Text("SCAN USB / BLE MIDI")
+                    }
+                    OutlinedButton(
+                        onClick = { viewModel.sendMidiTestMessage() },
+                        modifier = Modifier.weight(1f).height(48.dp)
+                    ) {
+                        Text("SEND TEST TX")
+                    }
+                }
+                if (state.midiScanSummary.isNotBlank()) {
+                    Text(state.midiScanSummary, fontFamily = ShareTechMonoFontFamily, fontSize = 10.sp, color = LedGreenOn)
                 }
             }
         }

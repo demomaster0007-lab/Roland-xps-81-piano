@@ -98,18 +98,18 @@ fun InstrumentsScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column {
-                Text("INSTRUMENT BANK", style = MaterialTheme.typography.headlineMedium, color = SilkScreenWhite)
+                Text("INSTRUMENT BANK", style = MaterialTheme.typography.headlineMedium, color = chassis.screenTitleColor)
                 Text(
                     "UPPER: ${state.primaryTone.name}  ·  LOWER: ${state.secondaryTone.name}",
                     fontFamily = ShareTechMonoFontFamily,
                     fontSize = 10.sp,
-                    color = chassis.lcdText
+                    color = chassis.screenSubTextColor
                 )
                 Text(
                     "XPS-INSPIRED + INDIAN LIVE COLLECTION (ORIGINAL DSP)",
                     fontFamily = ShareTechMonoFontFamily,
                     fontSize = 8.sp,
-                    color = SilkScreenDim
+                    color = chassis.screenSubTextColor
                 )
             }
             Text(

@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Stop
@@ -45,16 +47,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.ArpPattern
+import com.example.audio.HandMode
 import com.example.audio.InterfaceMode
 import com.example.audio.KeyboardLayout
 import com.example.audio.MusicTheory
 import com.example.audio.PlayMode
+import com.example.audio.SongItem
 import com.example.audio.ToneCategory
 import com.example.ui.AppSection
 import com.example.ui.SynthUiState
@@ -412,7 +419,31 @@ fun KeyboardScreen(
                                 modifier = Modifier.width(86.dp)
                             )
                         }
-                        Spacer(Modifier.width(6.dp))
+                        Spacer(Modifier.width(4.dp))
+                        // User-assignable F1-F4 hardware shortcuts
+                        state.settings.shortcutSlots.forEachIndexed { slotIdx, action ->
+                            HardwareLedButton(
+                                label = "F${slotIdx + 1}:${action.shortLabel}",
+                                active = false,
+                                onClick = { viewModel.executeShortcut(slotIdx) },
+                                ledColor = LedGreenOn,
+                                modifier = Modifier.width(72.dp),
+                                testTag = "shortcut_f${slotIdx + 1}"
+                            )
+                        }
+                        // Hand practice mode cycle pill
+                        HardwareLedButton(
+                            label = state.settings.handMode.shortLabel,
+                            active = state.settings.handMode != HandMode.BOTH,
+                            onClick = {
+                                val next = HandMode.entries[(HandMode.entries.indexOf(state.settings.handMode) + 1) % HandMode.entries.size]
+                                viewModel.updateSettings { it.copy(handMode = next) }
+                            },
+                            ledColor = LedCyanOn,
+                            modifier = Modifier.width(66.dp),
+                            testTag = "hand_mode_pill"
+                        )
+                        Spacer(Modifier.width(4.dp))
                         listOf(0, 12, 24, 36, 49, 61, 76, 88).forEach { vk ->
                             val label = if (vk == 0) "AUTO" else "${vk}V"
                             HardwareLedButton(
@@ -581,6 +612,32 @@ fun KeyboardScreen(
                     }
                 }
 
+                // --- FALLING NOTES WATERFALL + MINI SONG TRANSPORT (when activeSong is loaded) ---
+                state.activeSong?.let { song ->
+                    FallingNotesPlayerStrip(
+                        song = song,
+                        positionMs = state.songPositionMs,
+                        isPlaying = state.isSongPlaying,
+                        isPaused = state.songPaused,
+                        waitMode = state.songWaitMode,
+                        speedRatio = state.songSpeedRatio,
+                        layout = state.settings.keyboardLayout,
+                        onTogglePlayPause = viewModel::toggleSongPlayPause,
+                        onStop = viewModel::stopSongPlayback,
+                        onToggleWaitMode = viewModel::toggleSongWaitMode,
+                        onCycleSpeed = {
+                            val nextSpeed = when {
+                                state.songSpeedRatio < 0.75f -> 0.75f
+                                state.songSpeedRatio < 1.0f -> 1.0f
+                                state.songSpeedRatio < 1.25f -> 1.25f
+                                state.songSpeedRatio < 1.5f -> 1.5f
+                                else -> 0.5f
+                            }
+                            viewModel.setSongSpeedRatio(nextSpeed)
+                        }
+                    )
+                }
+
                 // --- REALISTIC MULTI-TOUCH PIANO KEYBED ---
                 SynthKeyboard(
                     layout = state.settings.keyboardLayout,
@@ -601,6 +658,116 @@ fun KeyboardScreen(
                         .fillMaxWidth()
                         .weight(if (state.immersiveKeyboard || !state.showControlPanels) 1f else if (isWide) 0.54f else 0.44f)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FallingNotesPlayerStrip(
+    song: SongItem,
+    positionMs: Long,
+    isPlaying: Boolean,
+    isPaused: Boolean,
+    waitMode: Boolean,
+    speedRatio: Float,
+    layout: KeyboardLayout,
+    onTogglePlayPause: () -> Unit,
+    onStop: () -> Unit,
+    onToggleWaitMode: () -> Unit,
+    onCycleSpeed: () -> Unit
+) {
+    val startMidi = layout.startMidi
+    val keySpan = layout.keyCount.coerceAtLeast(12)
+    val lookaheadMs = 2600L
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF0E0B0D))
+            .border(1.dp, MetalBezel)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .testTag("falling_notes_strip"),
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = "♪ ${song.title}",
+                fontFamily = ShareTechMonoFontFamily,
+                fontSize = 10.sp,
+                color = LedAmberOn,
+                maxLines = 1,
+                modifier = Modifier.weight(1f)
+            )
+            HardwareLedButton(
+                label = if (isPlaying && !isPaused) "PAUSE" else "PLAY",
+                active = isPlaying && !isPaused,
+                onClick = onTogglePlayPause,
+                ledColor = LedGreenOn,
+                modifier = Modifier.width(62.dp)
+            )
+            HardwareLedButton(
+                label = "WAIT",
+                active = waitMode,
+                onClick = onToggleWaitMode,
+                ledColor = LedCyanOn,
+                modifier = Modifier.width(56.dp)
+            )
+            HardwareLedButton(
+                label = "${speedRatio}x",
+                active = speedRatio != 1.0f,
+                onClick = onCycleSpeed,
+                ledColor = LedAmberOn,
+                modifier = Modifier.width(52.dp)
+            )
+            IconButton(onClick = onStop) {
+                Icon(Icons.Default.Stop, contentDescription = "Close falling notes song", tint = LedRedOn)
+            }
+        }
+
+        // Falling Note Waterfall Canvas aligned horizontally across the active keyboard layout range
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(64.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(Color(0xFF070608))
+                .border(1.dp, MetalBezel.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+        ) {
+            val colW = size.width / keySpan.toFloat()
+            // Subtle octave grid lines
+            for (m in startMidi until startMidi + keySpan) {
+                if (m % 12 == 0) {
+                    val x = (m - startMidi) * colW
+                    drawLine(Color(0x28FFFFFF), Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                }
+            }
+            // Hit line near bottom
+            drawLine(LedCyanOn.copy(alpha = 0.55f), Offset(0f, size.height - 4.dp.toPx()), Offset(size.width, size.height - 4.dp.toPx()), 1.5.dp.toPx())
+
+            song.notes.forEach { n ->
+                val noteEnd = n.startMs + n.durationMs
+                if (noteEnd >= positionMs - 150L && n.startMs <= positionMs + lookaheadMs) {
+                    val normStart = (n.startMs - positionMs).toFloat() / lookaheadMs.toFloat()
+                    val normDur = n.durationMs.toFloat() / lookaheadMs.toFloat()
+                    val bottomY = size.height * (1f - normStart)
+                    val barH = (normDur * size.height).coerceAtLeast(6.dp.toPx())
+                    val topY = bottomY - barH
+                    val colIdx = (n.midi - startMidi).coerceIn(0, keySpan - 1)
+                    val x = colIdx * colW + 1f
+                    val w = (colW - 2f).coerceAtLeast(4.dp.toPx())
+                    val color = if (n.hand == 1) LedCyanOn else LedAmberOn
+                    drawRoundRect(
+                        color = color,
+                        topLeft = Offset(x, topY.coerceAtLeast(0f)),
+                        size = Size(w, (bottomY.coerceAtMost(size.height) - topY.coerceAtLeast(0f)).coerceAtLeast(3.dp.toPx())),
+                        cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
+                    )
+                }
             }
         }
     }

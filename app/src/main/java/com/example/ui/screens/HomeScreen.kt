@@ -197,7 +197,7 @@ fun HomeScreen(
                 Text(
                     text = "PERFORMANCE PRESETS",
                     style = MaterialTheme.typography.labelLarge,
-                    color = SilkScreenDim
+                    color = chassis.screenSubTextColor
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(
@@ -252,7 +252,7 @@ fun HomeScreen(
                 Text(
                     text = "FAVORITE INSTRUMENTS",
                     style = MaterialTheme.typography.labelLarge,
-                    color = SilkScreenDim
+                    color = chassis.screenSubTextColor
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(
@@ -290,7 +290,7 @@ fun HomeScreen(
                 Text(
                     text = "SYNTHESIZER WORKSPACES",
                     style = MaterialTheme.typography.labelLarge,
-                    color = SilkScreenDim
+                    color = chassis.screenSubTextColor
                 )
                 modules.chunked(2).forEach { pair ->
                     Row(

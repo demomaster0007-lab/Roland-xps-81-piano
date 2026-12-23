@@ -53,6 +53,8 @@ import androidx.compose.ui.unit.sp
 import com.example.audio.KeyboardZone
 import com.example.audio.MusicTheory
 import com.example.audio.PerformanceSceneMode
+import com.example.audio.ProgressionPreset
+import com.example.audio.SongCatalog
 import com.example.audio.SongSection
 import com.example.data.SequencerProjectEntity
 import com.example.data.SetlistEntryEntity
@@ -78,6 +80,7 @@ fun ArrangerScreen(
     onToggleSolo: (Int) -> Unit,
     onTogglePianoRoll: (Int, Int) -> Unit,
     onGenerateBassline: () -> Unit,
+    onGenerateProgression: (ProgressionPreset, Int, Boolean) -> Unit,
     onClearPianoRoll: () -> Unit,
     onSetChordInversion: (Int) -> Unit,
     onToggleChordHold: () -> Unit,
@@ -93,6 +96,7 @@ fun ArrangerScreen(
     var songTitle by remember { mutableStateOf("") }
     var songKey by remember { mutableStateOf("C Major") }
     var projectName by remember { mutableStateOf("") }
+    var selectedProgRoot by remember { mutableStateOf(0) }
     val rollPitches = remember { listOf(72, 69, 67, 64, 60, 55, 48, 43) }
     val chordChips = remember { listOf("Cmaj9", "Am9", "Dm9", "G13", "Fmaj7", "Em7", "Csus4", "G7") }
 
@@ -110,12 +114,12 @@ fun ArrangerScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("ARRANGER & LIVE SCENES", style = MaterialTheme.typography.titleLarge, color = SilkScreenWhite)
+                Text("ARRANGER & LIVE SCENES", style = MaterialTheme.typography.titleLarge, color = chassis.screenTitleColor)
                 Text(
                     "${uiState.bpm} BPM · ${uiState.timeSignature} · Swing ${uiState.swingPct}% · ${uiState.songSection.label}",
                     fontFamily = ShareTechMonoFontFamily,
                     fontSize = 11.sp,
-                    color = chassis.lcdText
+                    color = chassis.screenSubTextColor
                 )
             }
             Button(
@@ -251,6 +255,47 @@ fun ArrangerScreen(
                                 )
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        // Offline Chord Progression Generator
+        ArrangerCard("Offline Chord Progression Generator") {
+            Text("Key Root: ${MusicTheory.pitchClassName(selectedProgRoot)}", style = MaterialTheme.typography.bodySmall, color = SilkScreenDim)
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                for (pc in 0..11) {
+                    HardwareLedButton(
+                        label = MusicTheory.pitchClassName(pc),
+                        active = selectedProgRoot == pc,
+                        onClick = { selectedProgRoot = pc },
+                        modifier = Modifier.width(48.dp)
+                    )
+                }
+            }
+            SongCatalog.progressionPresets.forEach { preset ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0xFF1D181A))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("${preset.name} · ${preset.numerals}", color = SilkScreenWhite, fontWeight = FontWeight.SemiBold)
+                        Text(preset.style, fontFamily = ShareTechMonoFontFamily, fontSize = 10.sp, color = chassis.lcdTextDim)
+                    }
+                    Button(
+                        onClick = { onGenerateProgression(preset, selectedProgRoot, true) },
+                        modifier = Modifier.height(48.dp).testTag("gen_prog_${preset.id}"),
+                        colors = ButtonDefaults.buttonColors(containerColor = chassis.accentLed)
+                    ) {
+                        Text("GEN & ROLL")
                     }
                 }
             }

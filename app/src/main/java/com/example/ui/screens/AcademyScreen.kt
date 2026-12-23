@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -28,6 +29,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -60,6 +62,11 @@ fun AcademyScreen(
     practiceRecords: List<PracticeRecordEntity>,
     onStartLesson: (PianoLesson) -> Unit,
     onStopLesson: () -> Unit,
+    onPlayDemo: () -> Unit,
+    onSetPracticeSpeed: (Float) -> Unit,
+    onStartTrainer: (String) -> Unit,
+    onReplayTrainer: () -> Unit,
+    onSubmitTrainerAnswer: (String) -> Unit,
     onKeyTap: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -84,8 +91,8 @@ fun AcademyScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column {
-                Text("PIANO ACADEMY", style = MaterialTheme.typography.titleLarge, color = SilkScreenWhite)
-                Text("Interactive sight-reading, chords & rhythm drills", style = MaterialTheme.typography.bodySmall, color = SilkScreenDim)
+                Text("PIANO ACADEMY", style = MaterialTheme.typography.titleLarge, color = chassis.screenTitleColor)
+                Text("Interactive sight-reading, chords & ear trainers", style = MaterialTheme.typography.bodySmall, color = chassis.screenSubTextColor)
             }
             Icon(Icons.Default.School, contentDescription = "Piano Academy", tint = chassis.secondaryLed)
         }
@@ -133,9 +140,38 @@ fun AcademyScreen(
                                 color = chassis.lcdText
                             )
                         }
-                        OutlinedButton(onClick = onStopLesson, modifier = Modifier.height(48.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "Exit lesson")
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Button(
+                                onClick = onPlayDemo,
+                                modifier = Modifier.height(48.dp).testTag("lesson_demo_btn"),
+                                colors = ButtonDefaults.buttonColors(containerColor = chassis.accentLed)
+                            ) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = "Play lesson demo")
+                                Text("DEMO")
+                            }
+                            OutlinedButton(onClick = onStopLesson, modifier = Modifier.height(48.dp)) {
+                                Icon(Icons.Default.Close, contentDescription = "Exit lesson")
+                            }
                         }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            "Practice Speed ${"%.2f".format(uiState.practiceSpeedRatio)}x",
+                            fontFamily = ShareTechMonoFontFamily,
+                            fontSize = 11.sp,
+                            color = SilkScreenDim
+                        )
+                        Slider(
+                            value = uiState.practiceSpeedRatio,
+                            onValueChange = onSetPracticeSpeed,
+                            valueRange = 0.5f..1.5f,
+                            modifier = Modifier.weight(1f)
+                        )
                     }
 
                     // Treble Staff Notation Canvas
@@ -152,7 +188,6 @@ fun AcademyScreen(
                             val y = staffTop + i * lineGap
                             drawLine(Color(0xFF2B2622), Offset(18f, y), Offset(size.width - 18f, y), 1.6f)
                         }
-                        // Draw up to 8 upcoming notes
                         val noteCount = active.targetNotes.size.coerceAtLeast(1)
                         val xSpacing = (size.width - 64f) / noteCount.coerceAtLeast(1)
                         val e4Step = MusicTheory.midiToStaffStep(64)
@@ -173,7 +208,6 @@ fun AcademyScreen(
                         }
                     }
 
-                    // Mini Practice Keybed (C4–C5 white keys + C3/G3/F3 bass row)
                     Text("Tap matching note below or play on external MIDI / Keyboard:", style = MaterialTheme.typography.bodySmall, color = SilkScreenDim)
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         listOf(60, 62, 64, 65, 67, 69, 71, 72).forEach { midi ->
@@ -198,6 +232,72 @@ fun AcademyScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        // Interactive Note, Chord & Scale Recognition Trainers
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, chassis.chassisBevel.copy(alpha = 0.4f), RoundedCornerShape(12.dp)),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF141112))
+        ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("INTERACTIVE EAR & THEORY TRAINERS", style = MaterialTheme.typography.titleSmall, color = chassis.secondaryLed)
+                    Text(
+                        "${uiState.trainerScore}/${uiState.trainerAttempts}",
+                        fontFamily = ShareTechMonoFontFamily,
+                        fontSize = 11.sp,
+                        color = chassis.lcdText
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    listOf("NOTES" to "Note Quiz", "CHORDS" to "Chord Drill", "SCALES" to "Scale Drill").forEach { (mode, label) ->
+                        HardwareLedButton(
+                            label = label,
+                            active = uiState.trainerMode == mode && uiState.trainerTargetNotes.isNotEmpty(),
+                            onClick = { onStartTrainer(mode) },
+                            modifier = Modifier.weight(1f),
+                            testTag = "trainer_${mode.lowercase()}"
+                        )
+                    }
+                }
+                if (uiState.trainerQuestionPrompt.isNotBlank()) {
+                    Text(uiState.trainerQuestionPrompt, style = MaterialTheme.typography.bodyMedium, color = SilkScreenWhite)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(onClick = onReplayTrainer, modifier = Modifier.height(48.dp)) {
+                            Text("REPLAY")
+                        }
+                        Button(onClick = { onStartTrainer(uiState.trainerMode) }, modifier = Modifier.height(48.dp)) {
+                            Text("NEXT")
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        uiState.trainerChoices.forEach { choice ->
+                            OutlinedButton(
+                                onClick = { onSubmitTrainerAnswer(choice) },
+                                modifier = Modifier.weight(1f).height(48.dp)
+                            ) {
+                                Text(choice, maxLines = 1)
+                            }
+                        }
+                    }
+                    uiState.trainerFeedback?.let { fb ->
+                        Text(
+                            fb,
+                            fontFamily = ShareTechMonoFontFamily,
+                            fontSize = 11.sp,
+                            color = if (fb.startsWith("Correct")) Color(0xFF69F0AE) else Color(0xFFFFB74D)
+                        )
+                    }
+                } else {
+                    Text("Select Note Quiz, Chord Drill, or Scale Drill above to start interactive training.", style = MaterialTheme.typography.bodySmall, color = SilkScreenDim)
                 }
             }
         }

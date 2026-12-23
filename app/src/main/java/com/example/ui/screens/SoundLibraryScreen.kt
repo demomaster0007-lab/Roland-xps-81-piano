@@ -23,8 +23,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileOpen
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarOutline
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -43,10 +48,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.PresetCategory
+import com.example.audio.SongCatalog
 import com.example.audio.SynthCatalog
+import com.example.data.CustomSongEntity
+import com.example.data.StudioConfigEntity
 import com.example.data.UserPresetEntity
 import com.example.ui.AppSection
 import com.example.ui.SynthUiState
@@ -67,16 +76,43 @@ import com.example.ui.theme.SilkScreenWhite
 fun SoundLibraryScreen(
     state: SynthUiState,
     userPresets: List<UserPresetEntity>,
+    favoriteSongIds: List<String>,
+    recentSongIds: List<String>,
+    customSongs: List<CustomSongEntity>,
+    studioConfigs: List<StudioConfigEntity>,
     viewModel: SynthViewModel,
     modifier: Modifier = Modifier
 ) {
     val chassis = LocalSynthChassis.current
     var selectedCategory by remember { mutableStateOf<PresetCategory?>(null) }
+    var songTab by remember { mutableStateOf("ALL") }
     var showCreateDialog by remember { mutableStateOf(false) }
+    var showStudioConfigDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<UserPresetEntity?>(null) }
 
     val wavPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.importCustomSample(uri)
+    }
+    val midiSongPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) viewModel.importCustomMidiSong(uri, playImmediately = false)
+    }
+    val projectExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) viewModel.exportProjectToUri(uri)
+    }
+    val projectImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) viewModel.importProjectFromUri(uri)
+    }
+
+    val allSongs = remember(customSongs) {
+        customSongs.map { viewModel.toSongItem(it) } + SongCatalog.builtInSongs
+    }
+    val visibleSongs = remember(allSongs, songTab, favoriteSongIds, recentSongIds) {
+        when (songTab) {
+            "FAV" -> allSongs.filter { it.id in favoriteSongIds }
+            "RECENT" -> recentSongIds.mapNotNull { id -> allSongs.firstOrNull { it.id == id } }
+            "CUSTOM" -> allSongs.filter { it.isCustomImported }
+            else -> allSongs
+        }
     }
 
     val filteredFactory = remember(selectedCategory) {
@@ -102,12 +138,12 @@ fun SoundLibraryScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text("SOUND LIBRARY", style = MaterialTheme.typography.headlineMedium, color = SilkScreenWhite)
+                    Text("SOUND & SONG LIBRARY", style = MaterialTheme.typography.headlineMedium, color = chassis.screenTitleColor)
                     Text(
                         "REC ${formatMb(state.recordingsBytes)} · SAMPLES ${formatMb(state.samplesBytes)} · OFFLINE",
                         fontFamily = ShareTechMonoFontFamily,
                         fontSize = 10.sp,
-                        color = chassis.lcdText
+                        color = chassis.screenSubTextColor
                     )
                 }
                 Button(
@@ -116,6 +152,136 @@ fun SoundLibraryScreen(
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null)
                     Text("NEW")
+                }
+            }
+        }
+
+        // Music Library & Falling Notes Launcher
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("MUSIC LIBRARY (${visibleSongs.size} SONGS)", style = MaterialTheme.typography.labelLarge, color = chassis.screenSubTextColor)
+                OutlinedButton(onClick = { midiSongPicker.launch(arrayOf("audio/midi", "audio/x-midi", "*/*")) }) {
+                    Icon(Icons.Default.FileOpen, contentDescription = null)
+                    Spacer(Modifier.width(4.dp))
+                    Text("IMPORT .MID")
+                }
+            }
+        }
+        item {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf("ALL" to "ALL SONGS", "FAV" to "FAVORITES", "RECENT" to "RECENT", "CUSTOM" to "MY MIDI").forEach { (key, label) ->
+                    CatPill(label, songTab == key) { songTab = key }
+                }
+            }
+        }
+        items(visibleSongs, key = { "song_${it.id}" }) { song ->
+            val isFav = song.id in favoriteSongIds
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(PanelMatte)
+                    .border(1.dp, if (state.activeSong?.id == song.id) LedCyanOn else MetalBezel, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(song.title, style = MaterialTheme.typography.titleSmall, color = SilkScreenWhite, maxLines = 1)
+                    Text(
+                        "${song.genre} · ${song.difficulty} · ${song.bpm} BPM · ${song.notes.size} notes",
+                        fontFamily = ShareTechMonoFontFamily,
+                        fontSize = 9.sp,
+                        color = chassis.lcdTextDim
+                    )
+                }
+                IconButton(onClick = { viewModel.toggleFavoriteSong(song.id) }) {
+                    Icon(
+                        imageVector = if (isFav) Icons.Default.Star else Icons.Default.StarOutline,
+                        contentDescription = "Favorite song",
+                        tint = if (isFav) LedAmberOn else SilkScreenDim
+                    )
+                }
+                if (song.isCustomImported) {
+                    IconButton(onClick = { viewModel.deleteCustomSong(song.id) }) {
+                        Icon(Icons.Default.Delete, contentDescription = "Delete custom song", tint = LedRedOn)
+                    }
+                }
+                Button(
+                    onClick = {
+                        viewModel.selectAndPlaySong(song, waitMode = false)
+                        viewModel.navigateTo(AppSection.KEYBOARD)
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = CrimsonBright),
+                    modifier = Modifier.testTag("play_song_${song.id}")
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                    Text("FALL")
+                }
+            }
+        }
+
+        // Studio Configurations & Project Export/Import
+        item {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(PanelMatte)
+                    .border(1.dp, LedAmberOn.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("WORKSTATION BACKUP & STUDIO CONFIGS", style = MaterialTheme.typography.titleSmall, color = SilkScreenWhite)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        onClick = { showStudioConfigDialog = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = CrimsonBright),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Save, contentDescription = null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("SAVE CONFIG")
+                    }
+                    OutlinedButton(
+                        onClick = { projectExportLauncher.launch("redstage_project.json") },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.Download, contentDescription = null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("EXPORT JSON")
+                    }
+                    OutlinedButton(
+                        onClick = { projectImportLauncher.launch(arrayOf("application/json", "*/*")) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Default.FileOpen, contentDescription = null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("IMPORT")
+                    }
+                }
+                studioConfigs.take(4).forEach { cfg ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(chassis.lcdBg)
+                            .clickable { viewModel.loadStudioConfig(cfg) }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(cfg.name, style = MaterialTheme.typography.bodyMedium, color = SilkScreenWhite, modifier = Modifier.weight(1f))
+                        Text("LOAD", fontFamily = ShareTechMonoFontFamily, fontSize = 10.sp, color = LedGreenOn)
+                        IconButton(onClick = { viewModel.deleteStudioConfig(cfg.id) }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete studio configuration", tint = LedRedOn)
+                        }
+                    }
                 }
             }
         }
@@ -198,7 +364,7 @@ fun SoundLibraryScreen(
         }
 
         // Built-in Performance Presets
-        item { Text("FACTORY STAGE PRESETS (${filteredFactory.size})", style = MaterialTheme.typography.labelLarge, color = SilkScreenDim) }
+        item { Text("FACTORY STAGE PRESETS (${filteredFactory.size})", style = MaterialTheme.typography.labelLarge, color = chassis.screenSubTextColor) }
         items(filteredFactory, key = { it.id }) { fp ->
             Row(
                 modifier = Modifier
@@ -250,6 +416,32 @@ fun SoundLibraryScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showCreateDialog = false }) { Text("CANCEL") }
+            }
+        )
+    }
+
+    if (showStudioConfigDialog) {
+        var cfgName by remember { mutableStateOf("${state.primaryTone.name} Stage Config") }
+        AlertDialog(
+            onDismissRequest = { showStudioConfigDialog = false },
+            title = { Text("Save Studio Configuration") },
+            text = {
+                OutlinedTextField(
+                    value = cfgName,
+                    onValueChange = { cfgName = it },
+                    label = { Text("Configuration Name") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    viewModel.saveStudioConfig(cfgName)
+                    showStudioConfigDialog = false
+                }) { Text("SAVE") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStudioConfigDialog = false }) { Text("CANCEL") }
             }
         )
     }

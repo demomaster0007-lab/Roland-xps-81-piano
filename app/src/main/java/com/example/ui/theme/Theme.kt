@@ -4,6 +4,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -14,7 +15,8 @@ enum class SynthThemeMode(val displayName: String) {
     CRIMSON_STAGE("Red Stage"),
     OBSIDIAN_PRO("Black Studio"),
     SILVER_WORKSTATION("Silver Work"),
-    VINTAGE_AMBER("Vintage Amber")
+    VINTAGE_AMBER("Vintage Amber"),
+    LIGHT_STUDIO("Light Studio")
 }
 
 data class SynthChassisColors(
@@ -28,7 +30,9 @@ data class SynthChassisColors(
     val accentLed: Color,
     val secondaryLed: Color,
     val panelSurface: Color,
-    val panelBorder: Color
+    val panelBorder: Color,
+    val screenTitleColor: Color = SilkScreenWhite,
+    val screenSubTextColor: Color = SilkScreenDim
 )
 
 private val CrimsonChassis = SynthChassisColors(
@@ -85,6 +89,22 @@ private val VintageChassisColors = SynthChassisColors(
     secondaryLed = LedGreenOn,
     panelSurface = VintageAmberChassis,
     panelBorder = Color(0xFF593D26)
+)
+
+private val LightStudioChassis = SynthChassisColors(
+    chassisTop = Color(0xFFD6DCE2),
+    chassisMid = Color(0xFFC2C9D2),
+    chassisBottom = Color(0xFF9EA7B3),
+    chassisBevel = Color(0xFFF3F6F9),
+    lcdBg = Color(0xFF0D212D),
+    lcdText = Color(0xFF7BE7FF),
+    lcdTextDim = Color(0xFF4CA5C0),
+    accentLed = CrimsonBright,
+    secondaryLed = Color(0xFF00A878),
+    panelSurface = PanelMatte,
+    panelBorder = Color(0xFF7E8894),
+    screenTitleColor = Color(0xFF16191D),
+    screenSubTextColor = Color(0xFF4B545F)
 )
 
 val LocalSynthChassis = staticCompositionLocalOf { CrimsonChassis }
@@ -144,6 +164,28 @@ private val VintageColorScheme = CrimsonColorScheme.copy(
     surfaceVariant = VintageAmberChassis
 )
 
+private val LightStudioColorScheme = lightColorScheme(
+    primary = CrimsonBright,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFFFDADF),
+    onPrimaryContainer = Color(0xFF41000B),
+    secondary = Color(0xFF006782),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFBCE9FF),
+    onSecondaryContainer = Color(0xFF001F29),
+    tertiary = Color(0xFF8C5A00),
+    onTertiary = Color.White,
+    background = Color(0xFFEAECEE),
+    onBackground = Color(0xFF16191D),
+    surface = Color(0xFFF6F7F9),
+    onSurface = Color(0xFF16191D),
+    surfaceVariant = Color(0xFFDCE1E7),
+    onSurfaceVariant = Color(0xFF4B545F),
+    outline = Color(0xFF757E8A),
+    error = Color(0xFFB3261E),
+    onError = Color.White
+)
+
 private val HighContrastColorScheme = darkColorScheme(
     primary = Color(0xFFFFD400),
     onPrimary = Color.Black,
@@ -183,6 +225,7 @@ fun RedStageXTheme(
             SynthThemeMode.OBSIDIAN_PRO -> ObsidianColorScheme
             SynthThemeMode.SILVER_WORKSTATION -> SilverColorScheme
             SynthThemeMode.VINTAGE_AMBER -> VintageColorScheme
+            SynthThemeMode.LIGHT_STUDIO -> LightStudioColorScheme
         }
     }
     val chassis = when {
@@ -192,11 +235,14 @@ fun RedStageXTheme(
             lcdTextDim = Color(0xFF00F0FF),
             accentLed = Color(0xFFFFFF00),
             secondaryLed = Color(0xFF00F0FF),
-            panelBorder = Color.White
+            panelBorder = Color.White,
+            screenTitleColor = Color.White,
+            screenSubTextColor = Color(0xFFEEEEEE)
         )
         themeMode == SynthThemeMode.CRIMSON_STAGE -> CrimsonChassis
         themeMode == SynthThemeMode.OBSIDIAN_PRO -> ObsidianChassis
         themeMode == SynthThemeMode.SILVER_WORKSTATION -> SilverChassis
+        themeMode == SynthThemeMode.LIGHT_STUDIO -> LightStudioChassis
         else -> VintageChassisColors
     }
 

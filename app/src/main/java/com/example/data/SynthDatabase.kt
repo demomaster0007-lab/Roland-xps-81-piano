@@ -120,6 +120,35 @@ data class DownloadedPackEntity(
     val installedAt: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "favorite_songs")
+data class FavoriteSongEntity(
+    @PrimaryKey val songId: String,
+    val addedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "recent_songs")
+data class RecentSongEntity(
+    @PrimaryKey val songId: String,
+    val playedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "custom_songs")
+data class CustomSongEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val bpm: Int,
+    val eventsJson: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "studio_configs")
+data class StudioConfigEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val configJson: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
 @Dao
 interface SynthDao {
     @Query("SELECT * FROM user_presets ORDER BY createdAt DESC")
@@ -225,6 +254,41 @@ interface SynthDao {
 
     @Query("DELETE FROM downloaded_packs WHERE packId = :packId")
     suspend fun markPackRemoved(packId: String)
+
+    // Favorite & Recent Songs + Custom Imported MIDI Songs
+    @Query("SELECT songId FROM favorite_songs ORDER BY addedAt DESC")
+    fun observeFavoriteSongs(): Flow<List<String>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun addFavoriteSong(item: FavoriteSongEntity)
+
+    @Query("DELETE FROM favorite_songs WHERE songId = :songId")
+    suspend fun removeFavoriteSong(songId: String)
+
+    @Query("SELECT songId FROM recent_songs ORDER BY playedAt DESC LIMIT 12")
+    fun observeRecentSongs(): Flow<List<String>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertRecentSong(item: RecentSongEntity)
+
+    @Query("SELECT * FROM custom_songs ORDER BY createdAt DESC")
+    fun observeCustomSongs(): Flow<List<CustomSongEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCustomSong(song: CustomSongEntity)
+
+    @Query("DELETE FROM custom_songs WHERE id = :id")
+    suspend fun deleteCustomSong(id: String)
+
+    // Studio Configurations
+    @Query("SELECT * FROM studio_configs ORDER BY createdAt DESC")
+    fun observeStudioConfigs(): Flow<List<StudioConfigEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertStudioConfig(config: StudioConfigEntity): Long
+
+    @Query("DELETE FROM studio_configs WHERE id = :id")
+    suspend fun deleteStudioConfig(id: Long)
 }
 
 @Database(
@@ -239,9 +303,13 @@ interface SynthDao {
         SynthPatchEntity::class,
         PracticeRecordEntity::class,
         SequencerProjectEntity::class,
-        DownloadedPackEntity::class
+        DownloadedPackEntity::class,
+        FavoriteSongEntity::class,
+        RecentSongEntity::class,
+        CustomSongEntity::class,
+        StudioConfigEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class SynthDatabase : RoomDatabase() {

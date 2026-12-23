@@ -76,12 +76,12 @@ fun DiagnosticsScreen(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Text("DIAGNOSTICS & SOUND PACKS", style = MaterialTheme.typography.titleLarge, color = SilkScreenWhite)
+        Text("DIAGNOSTICS & SOUND PACKS", style = MaterialTheme.typography.titleLarge, color = chassis.screenTitleColor)
         Text(
             "Engine: ${uiState.settings.sampleRate} Hz · ${uiState.settings.bufferFrames} frames · Max ${uiState.settings.polyphony} voices",
             fontFamily = ShareTechMonoFontFamily,
             fontSize = 11.sp,
-            color = chassis.lcdText
+            color = chassis.screenSubTextColor
         )
 
         // Full Telemetry Visualizers
@@ -104,6 +104,10 @@ fun DiagnosticsScreen(
         ) {
             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("SYSTEM HEALTH & RECOVERY", style = MaterialTheme.typography.titleSmall, color = chassis.secondaryLed)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Audio Output Route", color = SilkScreenDim)
+                    Text(uiState.audioOutputRoute, fontFamily = ShareTechMonoFontFamily, color = chassis.lcdText)
+                }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Estimated Latency", color = SilkScreenDim)
                     Text(

@@ -58,6 +58,7 @@ import com.example.ui.theme.LedAmberOn
 import com.example.ui.theme.LedCyanOn
 import com.example.ui.theme.LedGreenOn
 import com.example.ui.theme.LedRedOn
+import com.example.ui.theme.LocalSynthChassis
 import com.example.ui.theme.MetalBezel
 import com.example.ui.theme.PanelMatte
 import com.example.ui.theme.ShareTechMonoFontFamily
@@ -71,6 +72,7 @@ fun AudioPadsScreen(
     viewModel: SynthViewModel,
     modifier: Modifier = Modifier
 ) {
+    val chassis = LocalSynthChassis.current
     var selectedPadIdx by remember { mutableIntStateOf(0) }
     var editMode by remember { mutableStateOf(false) }
     var showSaveDialog by remember { mutableStateOf(false) }
@@ -91,17 +93,17 @@ fun AudioPadsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text("AUDIO PADS", style = MaterialTheme.typography.headlineMedium, color = SilkScreenWhite)
+                    Text("AUDIO PADS", style = MaterialTheme.typography.headlineMedium, color = chassis.screenTitleColor)
                     Text(
                         if (editMode) "TAP PAD TO EDIT · ${selectedPad.label}" else "16 VELOCITY SAMPLE & DRUM PADS",
                         fontFamily = ShareTechMonoFontFamily,
                         fontSize = 10.sp,
-                        color = if (editMode) LedAmberOn else SilkScreenDim
+                        color = if (editMode) LedAmberOn else chassis.screenSubTextColor
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     IconButton(onClick = { editMode = !editMode }, modifier = Modifier.testTag("pad_edit_toggle")) {
-                        Icon(Icons.Default.Edit, contentDescription = "Toggle pad edit mode", tint = if (editMode) LedAmberOn else SilkScreenWhite)
+                        Icon(Icons.Default.Edit, contentDescription = "Toggle pad edit mode", tint = if (editMode) LedAmberOn else chassis.screenTitleColor)
                     }
                     Button(
                         onClick = { showSaveDialog = true },
