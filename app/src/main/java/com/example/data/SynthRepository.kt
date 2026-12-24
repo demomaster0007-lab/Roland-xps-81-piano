@@ -81,6 +81,12 @@ class SynthRepository(private val context: Context) {
         File(context.filesDir, "recordings").apply { mkdirs() }
     }
 
+    val tempRecordingPcmFile: File
+        get() = File(recordingsDir, "active_recording_temp.pcm")
+
+    val tempRecordingMetaFile: File
+        get() = File(recordingsDir, "active_recording_meta.json")
+
     val samplesDir: File by lazy {
         File(context.filesDir, "custom_samples").apply { mkdirs() }
     }
@@ -95,6 +101,35 @@ class SynthRepository(private val context: Context) {
 
     suspend fun saveRecording(rec: RecordingEntity): Long = dao.insertRecording(rec)
     suspend fun renameRecording(id: Long, newTitle: String) = dao.renameRecording(id, newTitle)
+    suspend fun updateRecordingExportInfo(id: Long, exportedUri: String, format: String) =
+        dao.updateRecordingExportInfo(id, exportedUri, format)
+    suspend fun updateRecordingSize(id: Long, sizeBytes: Long) =
+        dao.updateRecordingSize(id, sizeBytes)
+
+    suspend fun copyRecording(rec: RecordingEntity, newTitle: String): RecordingEntity? {
+        val srcWav = File(rec.wavPath)
+        if (!srcWav.exists()) return null
+        val stamp = System.currentTimeMillis()
+        val dstWav = File(recordingsDir, "rec_copy_$stamp.wav")
+        srcWav.copyTo(dstWav, overwrite = true)
+        val srcMid = File(rec.midiPath)
+        val dstMid = File(recordingsDir, "rec_copy_$stamp.mid")
+        if (srcMid.exists()) {
+            srcMid.copyTo(dstMid, overwrite = true)
+        }
+        val entity = rec.copy(
+            id = 0,
+            title = newTitle.trim().ifBlank { "${rec.title} Copy" },
+            wavPath = dstWav.absolutePath,
+            midiPath = dstMid.absolutePath,
+            createdAt = stamp,
+            fileSizeBytes = dstWav.length(),
+            exportedUri = ""
+        )
+        val newId = dao.insertRecording(entity)
+        return entity.copy(id = newId)
+    }
+
     suspend fun deleteRecording(rec: RecordingEntity) {
         runCatching { File(rec.wavPath).delete() }
         runCatching { File(rec.midiPath).delete() }

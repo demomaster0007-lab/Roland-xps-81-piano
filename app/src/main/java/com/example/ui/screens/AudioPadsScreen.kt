@@ -49,10 +49,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.audio.DrumKitCatalog
 import com.example.audio.PadSoundType
 import com.example.data.PadPresetEntity
+import com.example.ui.AppSection
 import com.example.ui.SynthUiState
 import com.example.ui.SynthViewModel
+import com.example.ui.components.HardwareLedButton
 import com.example.ui.theme.CrimsonBright
 import com.example.ui.theme.LedAmberOn
 import com.example.ui.theme.LedCyanOn
@@ -93,9 +96,9 @@ fun AudioPadsScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text("AUDIO PADS", style = MaterialTheme.typography.headlineMedium, color = chassis.screenTitleColor)
+                    Text("DRUM PADS & KITS", style = MaterialTheme.typography.headlineMedium, color = chassis.screenTitleColor)
                     Text(
-                        if (editMode) "TAP PAD TO EDIT · ${selectedPad.label}" else "16 VELOCITY SAMPLE & DRUM PADS",
+                        if (editMode) "TAP PAD TO EDIT · ${selectedPad.label}" else DrumKitCatalog.findById(state.activeDrumKitId).name.uppercase(),
                         fontFamily = ShareTechMonoFontFamily,
                         fontSize = 10.sp,
                         color = if (editMode) LedAmberOn else chassis.screenSubTextColor
@@ -107,12 +110,54 @@ fun AudioPadsScreen(
                     }
                     Button(
                         onClick = { showSaveDialog = true },
-                        colors = ButtonDefaults.buttonColors(containerColor = CrimsonBright)
+                        colors = ButtonDefaults.buttonColors(containerColor = CrimsonBright),
+                        modifier = Modifier.height(48.dp)
                     ) {
                         Icon(Icons.Default.Save, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
                         Text("KIT")
                     }
+                }
+            }
+        }
+
+        // Multiple Drum Kits Switcher
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("DRUM KITS", style = MaterialTheme.typography.labelLarge, color = chassis.screenSubTextColor)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    DrumKitCatalog.allKits.forEach { kit ->
+                        HardwareLedButton(
+                            label = kit.name.uppercase(),
+                            active = state.activeDrumKitId == kit.id,
+                            onClick = { viewModel.loadDrumKit(kit.id) },
+                            ledColor = LedAmberOn,
+                            modifier = Modifier.width(136.dp),
+                            testTag = "drum_kit_${kit.id}"
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(PanelMatte)
+                        .border(1.dp, MetalBezel, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("VELOCITY", fontFamily = ShareTechMonoFontFamily, fontSize = 10.sp, color = LedCyanOn)
+                    Slider(
+                        value = state.drumVelocity,
+                        onValueChange = viewModel::setDrumVelocity,
+                        valueRange = 0.2f..1.0f,
+                        modifier = Modifier.weight(1f).testTag("drum_velocity_slider")
+                    )
+                    Text("${(state.drumVelocity * 100).toInt()}%", fontFamily = ShareTechMonoFontFamily, fontSize = 10.sp, color = SilkScreenWhite)
                 }
             }
         }

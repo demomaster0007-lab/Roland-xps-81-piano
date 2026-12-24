@@ -882,3 +882,119 @@ object SongCatalog {
         )
     )
 }
+
+data class DrumKitPreset(
+    val id: String,
+    val name: String,
+    val style: String,
+    val pads: List<AudioPadItem>
+)
+
+object DrumKitCatalog {
+    private fun pad(i: Int, label: String, type: PadSoundType, group: Int, pitch: Int = 0, loop: Boolean = false) =
+        AudioPadItem(index = i, label = label, soundType = type, volume = 0.88f, pitchSemi = pitch, isLoop = loop, colorGroup = group)
+
+    val allKits: List<DrumKitPreset> = listOf(
+        DrumKitPreset(
+            id = "kit_studio",
+            name = "Studio Acoustic",
+            style = "Pop / Rock / Stage",
+            pads = SynthCatalog.defaultPads
+        ),
+        DrumKitPreset(
+            id = "kit_trap808",
+            name = "808 Trap & Hip-Hop",
+            style = "Sub Boom & Crispy Hats",
+            pads = listOf(
+                pad(0, "808 SUB", PadSoundType.KICK_808, 0, -2),
+                pad(1, "808 PUNCH", PadSoundType.KICK_808, 0, 2),
+                pad(2, "TRAP SNARE", PadSoundType.SNARE_CRISPY, 0, 2),
+                pad(3, "CLAP STACK", PadSoundType.CLAP_HALL, 0, 1),
+                pad(4, "HH TIGHT", PadSoundType.HIHAT_CLOSED, 1, 2),
+                pad(5, "HH ROLL", PadSoundType.HIHAT_CLOSED, 1, 5),
+                pad(6, "HH OPEN", PadSoundType.HIHAT_OPEN, 1, 0),
+                pad(7, "SHAKER", PadSoundType.SHAKER, 1, 3),
+                pad(8, "LOW TOM", PadSoundType.TOM_LOW, 2, -2),
+                pad(9, "MID TOM", PadSoundType.TOM_HIGH, 2, -2),
+                pad(10, "HI TOM", PadSoundType.TOM_HIGH, 2, 3),
+                pad(11, "RIM SHOT", PadSoundType.CLAP_HALL, 2, 6),
+                pad(12, "CRASH", PadSoundType.CRASH_CYM, 3, -1),
+                pad(13, "SYNTH HIT", PadSoundType.CHORD_HIT_MAJ, 3, -3),
+                pad(14, "HIT HIGH", PadSoundType.CHORD_HIT_MAJ, 3, 4),
+                pad(15, "SUB DRONE", PadSoundType.TANPURA_LOOP, 3, -5, loop = true)
+            )
+        ),
+        DrumKitPreset(
+            id = "kit_edm",
+            name = "EDM Club Kit",
+            style = "House / Dance / Festival",
+            pads = listOf(
+                pad(0, "CLUB KICK", PadSoundType.KICK_STAGE, 0, 0),
+                pad(1, "BIG KICK", PadSoundType.KICK_808, 0, 1),
+                pad(2, "SNARE SNAP", PadSoundType.SNARE_CRISPY, 0, 3),
+                pad(3, "BIG CLAP", PadSoundType.CLAP_HALL, 0, 0),
+                pad(4, "CHH 1", PadSoundType.HIHAT_CLOSED, 1, 1),
+                pad(5, "OHH LIFT", PadSoundType.HIHAT_OPEN, 1, 1),
+                pad(6, "SHAKER", PadSoundType.SHAKER, 1, 0),
+                pad(7, "RIDE BELL", PadSoundType.MANJIRA, 1, -2),
+                pad(8, "TOM 1", PadSoundType.TOM_HIGH, 2, 2),
+                pad(9, "TOM 2", PadSoundType.TOM_HIGH, 2, -1),
+                pad(10, "TOM 3", PadSoundType.TOM_LOW, 2, 1),
+                pad(11, "SUB DROP", PadSoundType.KICK_808, 2, -6),
+                pad(12, "CRASH FX", PadSoundType.CRASH_CYM, 3, 2),
+                pad(13, "STAB C", PadSoundType.CHORD_HIT_MAJ, 3, 0),
+                pad(14, "STAB G", PadSoundType.CHORD_HIT_MAJ, 3, 7),
+                pad(15, "AMBIENT", PadSoundType.TANPURA_LOOP, 3, 0, loop = true)
+            )
+        ),
+        DrumKitPreset(
+            id = "kit_indian",
+            name = "Indian Tabla & Dhol",
+            style = "Classical / Folk / Live",
+            pads = listOf(
+                pad(0, "TABLA DHA", PadSoundType.TABLA_DHA, 0, 0),
+                pad(1, "TABLA NA", PadSoundType.TABLA_NA, 0, 0),
+                pad(2, "DHOL BASS", PadSoundType.DHOL_BASS, 0, 0),
+                pad(3, "DHOL TREB", PadSoundType.DHOL_TREBLE, 0, 0),
+                pad(4, "DHOLAK LO", PadSoundType.DHOLAK_BASS, 1, 0),
+                pad(5, "DHOLAK HI", PadSoundType.DHOLAK_TREB, 1, 0),
+                pad(6, "DHAK", PadSoundType.DHAK, 1, 0),
+                pad(7, "DHAMSA", PadSoundType.DHAMSA, 1, 0),
+                pad(8, "MADOL", PadSoundType.MADOL, 2, 0),
+                pad(9, "CHENDA", PadSoundType.CHENDA, 2, 0),
+                pad(10, "MANJIRA", PadSoundType.MANJIRA, 2, 0),
+                pad(11, "SHAKER", PadSoundType.SHAKER, 2, 2),
+                pad(12, "TABLA HI", PadSoundType.TABLA_NA, 3, 4),
+                pad(13, "CHORD HIT", PadSoundType.CHORD_HIT_MAJ, 3, 0),
+                pad(14, "MANJIRA HI", PadSoundType.MANJIRA, 3, 5),
+                pad(15, "TANPURA", PadSoundType.TANPURA_LOOP, 3, 0, loop = true)
+            )
+        ),
+        DrumKitPreset(
+            id = "kit_world",
+            name = "World Percussion",
+            style = "Acoustic & Global",
+            pads = listOf(
+                pad(0, "DHAMSA", PadSoundType.DHAMSA, 0, 1),
+                pad(1, "FRAME KICK", PadSoundType.KICK_STAGE, 0, -2),
+                pad(2, "CHENDA", PadSoundType.CHENDA, 0, 2),
+                pad(3, "CLAP DRY", PadSoundType.CLAP_HALL, 0, -2),
+                pad(4, "SHAKER LO", PadSoundType.SHAKER, 1, -2),
+                pad(5, "SHAKER HI", PadSoundType.SHAKER, 1, 3),
+                pad(6, "MANJIRA", PadSoundType.MANJIRA, 1, -1),
+                pad(7, "HH OPEN", PadSoundType.HIHAT_OPEN, 1, -2),
+                pad(8, "MADOL LO", PadSoundType.MADOL, 2, -2),
+                pad(9, "MADOL HI", PadSoundType.MADOL, 2, 3),
+                pad(10, "DHOLAK HI", PadSoundType.DHOLAK_TREB, 2, 1),
+                pad(11, "TOM FLOOR", PadSoundType.TOM_LOW, 2, -3),
+                pad(12, "CRASH", PadSoundType.CRASH_CYM, 3, -3),
+                pad(13, "TABLA DHA", PadSoundType.TABLA_DHA, 3, 2),
+                pad(14, "SNARE RIM", PadSoundType.SNARE_CRISPY, 3, 4),
+                pad(15, "DRONE", PadSoundType.TANPURA_LOOP, 3, -2, loop = true)
+            )
+        )
+    )
+
+    fun findById(id: String): DrumKitPreset = allKits.firstOrNull { it.id == id } ?: allKits.first()
+}
+

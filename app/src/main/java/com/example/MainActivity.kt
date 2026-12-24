@@ -1,107 +1,72 @@
 package com.example
 
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
-import androidx.compose.runtime.DisposableEffect
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.FolderSpecial
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Piano
-import androidx.compose.material.icons.filled.QueueMusic
-import androidx.compose.material.icons.filled.School
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Usb
-import androidx.compose.material.icons.filled.Waves
-import androidx.compose.material3.Icon
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.audio.SynthCatalog
 import com.example.ui.AppSection
 import com.example.ui.SynthViewModel
+import com.example.ui.components.WorkspaceHeader
 import com.example.ui.screens.AcademyScreen
 import com.example.ui.screens.AiStudioScreen
 import com.example.ui.screens.ArrangerScreen
 import com.example.ui.screens.AudioPadsScreen
 import com.example.ui.screens.DiagnosticsScreen
+import com.example.ui.screens.ExpressiveInstrumentScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.InstrumentsScreen
 import com.example.ui.screens.KeyboardScreen
 import com.example.ui.screens.MidiScreen
+import com.example.ui.screens.MusicStudioHubScreen
+import com.example.ui.screens.MyProjectsScreen
+import com.example.ui.screens.MyRecordingsScreen
+import com.example.ui.screens.OrganWorkspaceScreen
+import com.example.ui.screens.PianoWorkspaceScreen
 import com.example.ui.screens.RecordingStudioScreen
 import com.example.ui.screens.RhythmScreen
 import com.example.ui.screens.SampleWorkshopScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SoundEditorScreen
 import com.example.ui.screens.SoundLibraryScreen
+import com.example.ui.screens.StringFretboardScreen
 import com.example.ui.screens.SynthLabScreen
-import com.example.ui.theme.CrimsonBright
-import com.example.ui.theme.LedRedOn
-import com.example.ui.theme.LocalSynthChassis
-import com.example.ui.theme.MetalBezel
 import com.example.ui.theme.RedStageXTheme
-import com.example.ui.theme.ShareTechMonoFontFamily
-import com.example.ui.theme.SilkScreenDim
-import com.example.ui.theme.SilkScreenWhite
 
 class MainActivity : ComponentActivity() {
     private var audioManager: AudioManager? = null
@@ -113,12 +78,21 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Enforce strict landscape orientation immediately at launch
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         super.onCreate(savedInstanceState)
 
         // Configure Firebase App Check with launch intent before UI / ViewModels / AI calls.
         configureAppCheck(this, intent)
 
         enableEdgeToEdge()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            window.attributes = window.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+        }
+        hideSystemBarsImmersive()
         requestSynthAudioFocus()
 
         setContent {
@@ -147,9 +121,29 @@ class MainActivity : ComponentActivity() {
                 themeMode = state.settings.themeMode,
                 highContrast = state.settings.highContrast
             ) {
-                RedStageApp(viewModel = vm)
+                MusicStudioApp(viewModel = vm)
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        hideSystemBarsImmersive()
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            hideSystemBarsImmersive()
+        }
+    }
+
+    private fun hideSystemBarsImmersive() {
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
     }
 
     private fun requestSynthAudioFocus() {
@@ -185,27 +179,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun sectionIcon(section: AppSection): ImageVector = when (section) {
-    AppSection.HOME -> Icons.Default.Home
-    AppSection.KEYBOARD -> Icons.Default.Piano
-    AppSection.INSTRUMENTS -> Icons.Default.QueueMusic
-    AppSection.SYNTH_LAB -> Icons.Default.Waves
-    AppSection.SOUND_EDITOR -> Icons.Default.Tune
-    AppSection.AUDIO_PADS -> Icons.Default.GridView
-    AppSection.RHYTHM -> Icons.Default.GraphicEq
-    AppSection.ARRANGER -> Icons.Default.Build
-    AppSection.SAMPLER -> Icons.Default.Mic
-    AppSection.ACADEMY -> Icons.Default.School
-    AppSection.RECORDING_STUDIO -> Icons.Default.Mic
-    AppSection.MIDI -> Icons.Default.Usb
-    AppSection.SOUND_LIBRARY -> Icons.Default.FolderSpecial
-    AppSection.AI_COMPOSER -> Icons.Default.AutoAwesome
-    AppSection.DIAGNOSTICS -> Icons.Default.Speed
-    AppSection.SETTINGS -> Icons.Default.Settings
-}
-
 @Composable
-private fun RedStageApp(viewModel: SynthViewModel) {
+private fun MusicStudioApp(viewModel: SynthViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val polyVoices by viewModel.audioEngine.activeVoicesCount.collectAsStateWithLifecycle()
     val peakLevel by viewModel.audioEngine.peakLevel.collectAsStateWithLifecycle()
@@ -240,13 +215,30 @@ private fun RedStageApp(viewModel: SynthViewModel) {
         }
     }
 
-    // Back navigation returns from sub-screens to Keyboard first, then Home
-    BackHandler(enabled = state.currentSection != AppSection.KEYBOARD && state.currentSection != AppSection.HOME) {
-        viewModel.navigateTo(AppSection.KEYBOARD)
-    }
+    // Back navigation cleanly returns to Home dashboard from any workspace
     BackHandler(enabled = state.immersiveKeyboard) {
         viewModel.toggleImmersiveKeyboard()
     }
+    BackHandler(enabled = state.currentSection == AppSection.KEYBOARD && !state.pianoSimpleMode && !state.immersiveKeyboard) {
+        viewModel.togglePianoSimpleMode()
+    }
+    BackHandler(enabled = state.currentSection != AppSection.HOME && !state.immersiveKeyboard && !(state.currentSection == AppSection.KEYBOARD && !state.pianoSimpleMode)) {
+        viewModel.navigateTo(AppSection.HOME)
+    }
+
+    val recordableSections = setOf(
+        AppSection.KEYBOARD,
+        AppSection.GUITAR,
+        AppSection.BASS,
+        AppSection.STRINGS_STUDIO,
+        AppSection.WIND_STUDIO,
+        AppSection.ORGAN_STUDIO,
+        AppSection.SYNTH_LAB,
+        AppSection.AUDIO_PADS,
+        AppSection.RHYTHM,
+        AppSection.ARRANGER,
+        AppSection.MUSIC_STUDIO
+    )
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -257,15 +249,116 @@ private fun RedStageApp(viewModel: SynthViewModel) {
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .windowInsetsPadding(WindowInsets.displayCutout)
         ) {
-            val isWide = maxWidth >= 600.dp
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Focused Workspace Header shown on all sub-screens (Home stays completely clean)
+                if (state.currentSection != AppSection.HOME && !(state.immersiveKeyboard && state.currentSection == AppSection.KEYBOARD)) {
+                    val subtitle = when (state.currentSection) {
+                        AppSection.KEYBOARD -> "${state.primaryTone.name} · ${state.settings.keyboardLayout.label}"
+                        AppSection.GUITAR -> "${state.primaryTone.name} · 6-String"
+                        AppSection.BASS -> "${state.primaryTone.name} · 4-String"
+                        AppSection.STRINGS_STUDIO -> state.primaryTone.name
+                        AppSection.WIND_STUDIO -> state.primaryTone.name
+                        AppSection.ORGAN_STUDIO -> "${state.primaryTone.name} · Drawbars"
+                        AppSection.AUDIO_PADS -> "16 Velocity Pads · ${if (state.isRecording) if (state.isRecordingPaused) "PAUSED" else "REC" else "Ready"}"
+                        AppSection.MUSIC_STUDIO -> "${state.bpm} BPM · ${state.timeSignature}"
+                        AppSection.MIDI -> midiStatus
+                        AppSection.MY_PROJECTS -> "${sequencerProjects.size + studioConfigs.size} local items"
+                        AppSection.MY_RECORDINGS -> "${recordings.size} saved takes · Music/MyMusicStudio/"
+                        else -> "${state.bpm} BPM · ${state.primaryTone.name}"
+                    }
+                    WorkspaceHeader(
+                        title = state.currentSection.label,
+                        subtitle = subtitle,
+                        onBack = {
+                            if (state.currentSection == AppSection.KEYBOARD && !state.pianoSimpleMode) {
+                                viewModel.togglePianoSimpleMode()
+                            } else {
+                                viewModel.navigateTo(AppSection.HOME)
+                            }
+                        },
+                        isRecording = state.isRecording,
+                        isRecordingPaused = state.isRecordingPaused,
+                        recordingElapsedMs = state.recordingElapsedMs,
+                        onToggleRecord = if (state.currentSection in recordableSections || state.isRecording) viewModel::toggleRecording else null,
+                        onPauseResumeRecord = if (state.isRecording) viewModel::togglePauseResumeRecording else null
+                    )
+                }
 
-            val contentSlot: @Composable (Modifier) -> Unit = { mod ->
-                Crossfade(targetState = state.currentSection, label = "section", modifier = mod) { section ->
+                Crossfade(
+                    targetState = state.currentSection,
+                    label = "workspace",
+                    modifier = Modifier.weight(1f).fillMaxWidth()
+                ) { section ->
                     when (section) {
-                        AppSection.HOME -> HomeScreen(state, favoriteIds, polyVoices, midiStatus, viewModel)
-                        AppSection.KEYBOARD -> KeyboardScreen(state, polyVoices, peakLevel, midiStatus, viewModel)
+                        AppSection.HOME -> HomeScreen(
+                            state = state,
+                            projectsCount = sequencerProjects.size + studioConfigs.size,
+                            recordingsCount = recordings.size,
+                            polyVoices = polyVoices,
+                            midiStatus = midiStatus,
+                            viewModel = viewModel
+                        )
+                        AppSection.KEYBOARD -> {
+                            if (state.pianoSimpleMode) {
+                                PianoWorkspaceScreen(
+                                    state = state,
+                                    viewModel = viewModel,
+                                    onOpenProConsole = viewModel::togglePianoSimpleMode
+                                )
+                            } else {
+                                KeyboardScreen(state, polyVoices, peakLevel, midiStatus, viewModel)
+                            }
+                        }
+                        AppSection.GUITAR -> StringFretboardScreen(
+                            isBass = false,
+                            state = state,
+                            viewModel = viewModel
+                        )
+                        AppSection.BASS -> StringFretboardScreen(
+                            isBass = true,
+                            state = state,
+                            viewModel = viewModel
+                        )
+                        AppSection.STRINGS_STUDIO -> ExpressiveInstrumentScreen(
+                            isStrings = true,
+                            state = state,
+                            viewModel = viewModel
+                        )
+                        AppSection.WIND_STUDIO -> ExpressiveInstrumentScreen(
+                            isStrings = false,
+                            state = state,
+                            viewModel = viewModel
+                        )
+                        AppSection.ORGAN_STUDIO -> OrganWorkspaceScreen(
+                            state = state,
+                            viewModel = viewModel
+                        )
+                        AppSection.MUSIC_STUDIO -> MusicStudioHubScreen(
+                            state = state,
+                            recordings = recordings,
+                            peakLevel = peakLevel,
+                            setlist = setlistEntries,
+                            projects = sequencerProjects,
+                            studioConfigs = studioConfigs,
+                            midiDevices = midiDevices,
+                            midiStatus = midiStatus,
+                            midiLog = midiLog,
+                            midiMappings = midiMappings,
+                            viewModel = viewModel
+                        )
+                        AppSection.MY_PROJECTS -> MyProjectsScreen(
+                            state = state,
+                            projects = sequencerProjects,
+                            studioConfigs = studioConfigs,
+                            viewModel = viewModel
+                        )
+                        AppSection.MY_RECORDINGS -> MyRecordingsScreen(
+                            state = state,
+                            recordings = recordings,
+                            viewModel = viewModel
+                        )
                         AppSection.INSTRUMENTS -> InstrumentsScreen(state, favoriteIds, recentIds, viewModel)
                         AppSection.SYNTH_LAB -> SynthLabScreen(
                             uiState = state,
@@ -275,7 +368,9 @@ private fun RedStageApp(viewModel: SynthViewModel) {
                             onSavePatch = viewModel::saveSynthPatch,
                             onLoadPatch = viewModel::loadSynthPatch,
                             onDeletePatch = viewModel::deleteSynthPatch,
-                            onPreviewChord = { viewModel.auditionChordSymbol("Cmaj7") }
+                            onPreviewChord = { viewModel.auditionChordSymbol("Cmaj7") },
+                            onNoteDown = viewModel::onKeyPressed,
+                            onNoteUp = viewModel::onKeyReleased
                         )
                         AppSection.SOUND_EDITOR -> SoundEditorScreen(state, viewModel)
                         AppSection.AUDIO_PADS -> AudioPadsScreen(state, padPresets, viewModel)
@@ -354,150 +449,12 @@ private fun RedStageApp(viewModel: SynthViewModel) {
                             onSaveBackupSnapshot = viewModel::triggerCrashRecoverySnapshot,
                             onTogglePack = viewModel::togglePackInstalled,
                             onPreviewPackTone = { toneId ->
-                                viewModel.selectPrimaryTone(com.example.audio.SynthCatalog.findById(toneId), preview = true)
+                                viewModel.selectPrimaryTone(SynthCatalog.findById(toneId), preview = true)
                             }
                         )
                         AppSection.SETTINGS -> SettingsScreen(state, viewModel)
                     }
                 }
-            }
-
-            if (state.immersiveKeyboard && state.currentSection == AppSection.KEYBOARD) {
-                contentSlot(Modifier.fillMaxSize())
-            } else if (isWide) {
-                // Landscape / Tablet: Compact Hardware Navigation Rail (flips for left-handed mode)
-                Row(modifier = Modifier.fillMaxSize()) {
-                    if (!state.settings.leftHanded) {
-                        HardwareSideRail(
-                            current = state.currentSection,
-                            isRecording = state.isRecording,
-                            onSelect = viewModel::navigateTo
-                        )
-                    }
-                    contentSlot(Modifier.weight(1f).fillMaxHeight())
-                    if (state.settings.leftHanded) {
-                        HardwareSideRail(
-                            current = state.currentSection,
-                            isRecording = state.isRecording,
-                            onSelect = viewModel::navigateTo
-                        )
-                    }
-                }
-            } else {
-                // Portrait: Content + Scrollable Hardware Bottom Console Strip
-                Column(modifier = Modifier.fillMaxSize()) {
-                    contentSlot(Modifier.weight(1f).fillMaxWidth())
-                    HardwareBottomBar(
-                        current = state.currentSection,
-                        isRecording = state.isRecording,
-                        onSelect = viewModel::navigateTo
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun HardwareSideRail(
-    current: AppSection,
-    isRecording: Boolean,
-    onSelect: (AppSection) -> Unit
-) {
-    val chassis = LocalSynthChassis.current
-    Column(
-        modifier = Modifier
-            .width(64.dp)
-            .fillMaxHeight()
-            .background(Color(0xFF120C0D))
-            .border(1.dp, MetalBezel)
-            .verticalScroll(rememberScrollState())
-            .padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        AppSection.entries.forEach { sec ->
-            val selected = sec == current
-            Column(
-                modifier = Modifier
-                    .width(56.dp)
-                    .height(48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (selected) CrimsonBright.copy(alpha = 0.28f) else Color.Transparent)
-                    .clickable { onSelect(sec) }
-                    .testTag("nav_${sec.name.lowercase()}"),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = sectionIcon(sec),
-                    contentDescription = sec.label,
-                    tint = when {
-                        sec == AppSection.RECORDING_STUDIO && isRecording -> LedRedOn
-                        selected -> chassis.lcdText
-                        else -> SilkScreenDim
-                    },
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = sec.shortLabel,
-                    fontFamily = ShareTechMonoFontFamily,
-                    fontSize = 8.sp,
-                    color = if (selected) SilkScreenWhite else SilkScreenDim,
-                    maxLines = 1
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun HardwareBottomBar(
-    current: AppSection,
-    isRecording: Boolean,
-    onSelect: (AppSection) -> Unit
-) {
-    val chassis = LocalSynthChassis.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(Color(0xFF120C0D))
-            .border(1.dp, MetalBezel)
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 4.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        AppSection.entries.forEach { sec ->
-            val selected = sec == current
-            Column(
-                modifier = Modifier
-                    .width(60.dp)
-                    .height(48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (selected) CrimsonBright.copy(alpha = 0.28f) else Color.Transparent)
-                    .clickable { onSelect(sec) }
-                    .testTag("nav_${sec.name.lowercase()}"),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = sectionIcon(sec),
-                    contentDescription = sec.label,
-                    tint = when {
-                        sec == AppSection.RECORDING_STUDIO && isRecording -> LedRedOn
-                        selected -> chassis.lcdText
-                        else -> SilkScreenDim
-                    },
-                    modifier = Modifier.size(19.dp)
-                )
-                Spacer(Modifier.height(1.dp))
-                Text(
-                    text = sec.shortLabel,
-                    fontFamily = ShareTechMonoFontFamily,
-                    fontSize = 8.sp,
-                    color = if (selected) SilkScreenWhite else SilkScreenDim,
-                    maxLines = 1
-                )
             }
         }
     }

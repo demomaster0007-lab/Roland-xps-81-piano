@@ -55,6 +55,7 @@ import com.example.ui.components.HardwareLedButton
 import com.example.ui.components.OscilloscopeCard
 import com.example.ui.components.SpectrumAnalyzerCard
 import com.example.ui.components.StereoVuStrip
+import com.example.ui.components.SynthKeyboard
 import com.example.ui.components.SynthRotaryKnob
 import com.example.ui.theme.LocalSynthChassis
 import com.example.ui.theme.ShareTechMonoFontFamily
@@ -71,6 +72,8 @@ fun SynthLabScreen(
     onLoadPatch: (SynthPatchEntity) -> Unit,
     onDeletePatch: (Long) -> Unit,
     onPreviewChord: () -> Unit,
+    onNoteDown: ((Int, Float) -> Unit)? = null,
+    onNoteUp: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val chassis = LocalSynthChassis.current
@@ -105,6 +108,36 @@ fun SynthLabScreen(
                 colors = ButtonDefaults.buttonColors(containerColor = chassis.accentLed)
             ) {
                 Text("AUDITION", fontWeight = FontWeight.Bold)
+            }
+        }
+
+        // Live Playable Synth Keyboard
+        if (onNoteDown != null && onNoteUp != null) {
+            LabSectionCard("Play Synthesizer") {
+                androidx.compose.foundation.layout.Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(176.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                ) {
+                    SynthKeyboard(
+                        layout = uiState.settings.keyboardLayout,
+                        activeNotes = uiState.activeNotes,
+                        playMode = uiState.playMode,
+                        splitNote = uiState.splitNote,
+                        scaleLock = uiState.scaleLock,
+                        scaleRootPc = uiState.scaleRootPc,
+                        guideNotes = uiState.highlightedGuideNotes,
+                        keyWidthScale = uiState.keyWidthScale,
+                        visibleKeysTarget = 24,
+                        showLabels = uiState.settings.showKeyLabels,
+                        hapticEnabled = uiState.settings.hapticFeedback,
+                        scrollRequestKey = 60,
+                        onNoteDown = onNoteDown,
+                        onNoteUp = onNoteUp,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
             }
         }
 

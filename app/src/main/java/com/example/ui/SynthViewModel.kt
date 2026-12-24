@@ -11,9 +11,12 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.audio.ArpPattern
+import com.example.audio.AudioExportFormat
 import com.example.audio.AudioPadItem
+import com.example.audio.AudioStorageManager
 import com.example.audio.ChordInputMode
 import com.example.audio.DelayMode
+import com.example.audio.DrumKitCatalog
 import com.example.audio.EffectsConfig
 import com.example.audio.HandMode
 import com.example.audio.InterfaceMode
@@ -79,19 +82,27 @@ import java.util.Locale
 import kotlin.math.pow
 
 enum class AppSection(val label: String, val shortLabel: String) {
-    HOME("Home", "HOME"),
-    KEYBOARD("Keyboard", "KEYS"),
+    HOME("Music Studio", "HOME"),
+    KEYBOARD("Piano", "PIANO"),
+    GUITAR("Guitar", "GTR"),
+    BASS("Bass", "BASS"),
+    STRINGS_STUDIO("Violin & Strings", "STR"),
+    WIND_STUDIO("Flute & Wind", "WIND"),
+    ORGAN_STUDIO("Organ", "ORG"),
     INSTRUMENTS("Instruments", "TONES"),
-    SYNTH_LAB("Synth Lab", "LAB"),
+    SYNTH_LAB("Synthesizer", "SYNTH"),
     SOUND_EDITOR("Effects Rack", "FX"),
-    AUDIO_PADS("Audio Pads", "PADS"),
-    RHYTHM("Rhythm", "BEAT"),
-    ARRANGER("Arranger", "SEQ"),
-    SAMPLER("Sampler", "SAMP"),
-    ACADEMY("Academy", "LEARN"),
-    RECORDING_STUDIO("Studio", "REC"),
-    MIDI("MIDI", "MIDI"),
-    SOUND_LIBRARY("Library", "LIB"),
+    AUDIO_PADS("Drums", "DRUMS"),
+    RHYTHM("Beat Maker", "BEAT"),
+    ARRANGER("Song Maker", "SONG"),
+    MUSIC_STUDIO("Production Studio", "DAW"),
+    SAMPLER("Sample Workshop", "SAMP"),
+    ACADEMY("Piano Academy", "LEARN"),
+    RECORDING_STUDIO("Recording Studio", "REC"),
+    MIDI("MIDI Studio", "MIDI"),
+    SOUND_LIBRARY("Sound Library", "LIB"),
+    MY_PROJECTS("My Projects", "PROJ"),
+    MY_RECORDINGS("My Recordings", "RECS"),
     AI_COMPOSER("AI Studio", "AI"),
     DIAGNOSTICS("Diagnostics", "DIAG"),
     SETTINGS("Settings", "SETUP")
@@ -105,7 +116,7 @@ sealed interface AiComposerUiState {
 }
 
 data class SynthUiState(
-    val currentSection: AppSection = AppSection.KEYBOARD,
+    val currentSection: AppSection = AppSection.HOME,
     val primaryTone: SynthTone = SynthCatalog.findById("pno_grand"),
     val secondaryTone: SynthTone = SynthCatalog.findById("str_ensemble"),
     val activeCategory: ToneCategory = ToneCategory.PIANO,
@@ -172,8 +183,12 @@ data class SynthUiState(
     val timeSignature: String = "4/4",
     val metronomeOn: Boolean = false,
     val isRecording: Boolean = false,
+    val isRecordingPaused: Boolean = false,
     val recordingElapsedMs: Long = 0L,
     val recordingWithMetronome: Boolean = false,
+    val recoveredRecordingBanner: String? = null,
+    val lastExportedPath: String? = null,
+    val isExportingAudio: Boolean = false,
     val playingRecordingId: Long? = null,
     val isPlaybackPaused: Boolean = false,
     val loopPlayback: Boolean = false,
@@ -227,7 +242,11 @@ data class SynthUiState(
     val trainerAttempts: Int = 0,
     // Hardware Routing & MIDI Scan
     val audioOutputRoute: String = "Built-in Speaker",
-    val midiScanSummary: String = ""
+    val midiScanSummary: String = "",
+    // Dedicated Workspaces & Drum Kits
+    val activeDrumKitId: String = "kit_studio",
+    val drumVelocity: Float = 0.88f,
+    val pianoSimpleMode: Boolean = true
 )
 
 class SynthViewModel(application: Application) : AndroidViewModel(application) {
@@ -317,6 +336,8 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
     private var nextPianoRollId = 100L
     private var recordedMidiEvents = mutableListOf<MidiEventRecord>()
     private var recordStartMs = 0L
+    private var recordPauseStartedMs = 0L
+    private var recordPausedAccumulatedMs = 0L
 
     init {
         audioEngine.start()
@@ -335,6 +356,7 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
             delay(350)
             repository.seedDefaultFavoritesIfEmpty(favoriteToneIds.value)
             _uiState.update { it.copy(lastAutosaveMs = repository.getLastBackupTimestamp()) }
+            recoverPendingRecordingIfAny()
         }
     }
 
@@ -352,6 +374,43 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
 
     fun navigateTo(section: AppSection) {
         _uiState.update { it.copy(currentSection = section) }
+    }
+
+    fun openWorkspace(section: AppSection) {
+        val defaultToneId = when (section) {
+            AppSection.KEYBOARD -> if (_uiState.value.primaryTone.category == ToneCategory.PIANO || _uiState.value.primaryTone.category == ToneCategory.E_PIANO) null else "pno_grand"
+            AppSection.GUITAR -> "oth_aguitar"
+            AppSection.BASS -> "oth_bass"
+            AppSection.SYNTH_LAB -> "syn_analog"
+            AppSection.STRINGS_STUDIO -> "str_violin"
+            AppSection.WIND_STUDIO -> "ind_bansuri"
+            AppSection.ORGAN_STUDIO -> "org_hammond"
+            else -> null
+        }
+        if (defaultToneId != null) {
+            val tone = SynthCatalog.findById(defaultToneId)
+            audioEngine.useCustomSample = false
+            _uiState.update {
+                it.copy(
+                    currentSection = section,
+                    primaryTone = tone,
+                    activeCategory = tone.category,
+                    presetName = tone.name,
+                    pianoSimpleMode = if (section == AppSection.KEYBOARD) true else it.pianoSimpleMode
+                )
+            }
+        } else {
+            _uiState.update {
+                it.copy(
+                    currentSection = section,
+                    pianoSimpleMode = if (section == AppSection.KEYBOARD) true else it.pianoSimpleMode
+                )
+            }
+        }
+    }
+
+    fun togglePianoSimpleMode() {
+        _uiState.update { it.copy(pianoSimpleMode = !it.pianoSimpleMode) }
     }
 
     fun toggleImmersiveKeyboard() {
@@ -978,10 +1037,39 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
         activeArpPool.clear()
     }
 
-    // --- AUDIO PADS ---
+    // --- AUDIO PADS & DRUM KITS ---
+    fun setDrumVelocity(velocity: Float) {
+        _uiState.update { it.copy(drumVelocity = velocity.coerceIn(0.2f, 1.0f)) }
+    }
+
+    fun loadDrumKit(kitId: String) {
+        val kit = DrumKitCatalog.findById(kitId)
+        _uiState.update {
+            it.copy(activeDrumKitId = kit.id, pads = kit.pads, activePadIndices = emptySet())
+        }
+        postToast("Drum Kit: ${kit.name}")
+    }
+
     fun triggerPad(index: Int) {
+        triggerPadWithVelocity(index, _uiState.value.drumVelocity)
+    }
+
+    fun triggerPadWithVelocity(index: Int, velocity: Float) {
         val pad = _uiState.value.pads.getOrNull(index) ?: return
-        audioEngine.triggerPad(pad)
+        val vel = velocity.coerceIn(0.15f, 1.0f)
+        val scaled = pad.copy(volume = (pad.volume * vel).coerceIn(0.05f, 1.0f))
+        audioEngine.triggerPad(scaled)
+        if (_uiState.value.isRecording) {
+            val midiNote = 36 + index
+            recordedMidiEvents.add(
+                MidiEventRecord(
+                    timestampMs = System.currentTimeMillis() - recordStartMs,
+                    type = 0x90,
+                    data1 = midiNote,
+                    data2 = (vel * 127f).toInt().coerceIn(1, 127)
+                )
+            )
+        }
         if (pad.isLoop) {
             _uiState.update {
                 val next = if (index in it.activePadIndices) it.activePadIndices - index else it.activePadIndices + index
@@ -992,6 +1080,32 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
             viewModelScope.launch {
                 delay(150)
                 _uiState.update { it.copy(activePadIndices = it.activePadIndices - index) }
+            }
+        }
+    }
+
+    fun strumChord(midiNotes: List<Int>, upward: Boolean = false, staggerMs: Long = 28L) {
+        val ordered = if (upward) midiNotes.sortedDescending() else midiNotes.sorted()
+        val tone = _uiState.value.primaryTone
+        val vel = (_uiState.value.baseVelocity * _uiState.value.settings.keySensitivity).coerceIn(0.25f, 1.0f)
+        viewModelScope.launch {
+            ordered.forEach { n ->
+                audioEngine.noteOn(n.coerceIn(28, 96), vel, tone)
+                if (_uiState.value.isRecording) {
+                    recordedMidiEvents.add(
+                        MidiEventRecord(
+                            timestampMs = System.currentTimeMillis() - recordStartMs,
+                            type = 0x90,
+                            data1 = n,
+                            data2 = (vel * 127f).toInt().coerceIn(1, 127)
+                        )
+                    )
+                }
+                delay(staggerMs)
+            }
+            delay(520L)
+            ordered.forEach { n ->
+                audioEngine.noteOff(n.coerceIn(28, 96), tone.id)
             }
         }
     }
@@ -1179,6 +1293,15 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
             maybeAutoBackup()
             _uiState.update { it.copy(lastAutosaveMs = System.currentTimeMillis()) }
             postToast("Saved project \"$clean\"")
+        }
+    }
+
+    fun loadSequencerProject(project: SequencerProjectEntity) {
+        if (importProjectJson(project.dataJson)) {
+            postToast("Loaded project \"${project.name}\"")
+        } else {
+            _uiState.update { it.copy(bpm = project.bpm, timeSignature = project.timeSignature) }
+            postToast("Loaded tempo for \"${project.name}\"")
         }
     }
 
@@ -1751,21 +1874,66 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
         if (_uiState.value.isRecording) stopRecording() else startRecording()
     }
 
+    fun togglePauseResumeRecording() {
+        val st = _uiState.value
+        if (!st.isRecording) return
+        if (st.isRecordingPaused) resumeRecording() else pauseRecording()
+    }
+
+    fun pauseRecording() {
+        if (!_uiState.value.isRecording || _uiState.value.isRecordingPaused) return
+        audioEngine.pauseAudioRecording()
+        recordPauseStartedMs = System.currentTimeMillis()
+        _uiState.update { it.copy(isRecordingPaused = true) }
+        postToast("Recording paused")
+    }
+
+    fun resumeRecording() {
+        if (!_uiState.value.isRecording || !_uiState.value.isRecordingPaused) return
+        if (recordPauseStartedMs > 0L) {
+            recordPausedAccumulatedMs += (System.currentTimeMillis() - recordPauseStartedMs).coerceAtLeast(0L)
+            recordPauseStartedMs = 0L
+        }
+        audioEngine.resumeAudioRecording()
+        _uiState.update { it.copy(isRecordingPaused = false) }
+        postToast("Recording resumed")
+    }
+
+    fun dismissRecoveredBanner() {
+        _uiState.update { it.copy(recoveredRecordingBanner = null) }
+    }
+
     private fun startRecording() {
         stopRecordingPlayback()
         recordedMidiEvents = mutableListOf()
         recordStartMs = System.currentTimeMillis()
-        audioEngine.startAudioRecording()
+        recordPauseStartedMs = 0L
+        recordPausedAccumulatedMs = 0L
+        val st = _uiState.value
+        val metaJson = org.json.JSONObject().apply {
+            put("toneName", st.primaryTone.name)
+            put("bpm", st.bpm)
+            put("sampleRate", st.settings.sampleRate)
+            put("startedAt", recordStartMs)
+        }.toString()
+        audioEngine.startAudioRecording(
+            tempPcm = repository.tempRecordingPcmFile,
+            metaFile = repository.tempRecordingMetaFile,
+            metaJson = metaJson
+        )
         startOverdubPlaybackIfNeeded()
-        if (_uiState.value.recordingWithMetronome && !_uiState.value.metronomeOn) {
+        if (st.recordingWithMetronome && !st.metronomeOn) {
             _uiState.update { it.copy(metronomeOn = true) }
-            if (!_uiState.value.isRhythmPlaying) startRhythm()
+            if (!st.isRhythmPlaying) startRhythm()
         }
-        _uiState.update { it.copy(isRecording = true, recordingElapsedMs = 0L) }
+        _uiState.update { it.copy(isRecording = true, isRecordingPaused = false, recordingElapsedMs = 0L) }
         recTimerJob = viewModelScope.launch {
             while (isActive && _uiState.value.isRecording) {
                 delay(120)
-                _uiState.update { it.copy(recordingElapsedMs = System.currentTimeMillis() - recordStartMs) }
+                if (!_uiState.value.isRecordingPaused) {
+                    val elapsed = (System.currentTimeMillis() - recordStartMs - recordPausedAccumulatedMs).coerceAtLeast(0L)
+                    _uiState.update { it.copy(recordingElapsedMs = elapsed) }
+                }
             }
         }
     }
@@ -1780,7 +1948,7 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
         val wavFile = File(repository.recordingsDir, "rec_$ts.wav")
         val midFile = File(repository.recordingsDir, "rec_$ts.mid")
         val eventsSnapshot = recordedMidiEvents.toList()
-        _uiState.update { it.copy(isRecording = false, recordingElapsedMs = 0L) }
+        _uiState.update { it.copy(isRecording = false, isRecordingPaused = false, recordingElapsedMs = 0L) }
 
         viewModelScope.launch {
             val durMs = withContext(Dispatchers.IO) {
@@ -1794,6 +1962,7 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
                 if (st.isRhythmPlaying) append(" + Rhythm")
                 if (st.overdubLoopEnabled) append(" + Overdub")
             }
+            val sizeBytes = wavFile.length()
             repository.saveRecording(
                 RecordingEntity(
                     title = title,
@@ -1803,30 +1972,126 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
                     wavPath = wavFile.absolutePath,
                     midiPath = midFile.absolutePath,
                     eventCount = eventsSnapshot.size,
-                    tracksSummary = tracks
+                    tracksSummary = tracks,
+                    fileSizeBytes = sizeBytes,
+                    format = "WAV",
+                    folder = AudioStorageManager.MUSIC_STUDIO_FOLDER
                 )
             )
             refreshStorageStats()
             maybeAutoBackup()
-            postToast("Saved \"$title\" (WAV + MIDI)")
+            postToast("Saved \"$title\" (${AudioStorageManager.formatFileSize(sizeBytes)})")
+        }
+    }
+
+    private fun recoverPendingRecordingIfAny() {
+        val tempPcm = repository.tempRecordingPcmFile
+        val metaFile = repository.tempRecordingMetaFile
+        if (!tempPcm.exists() || tempPcm.length() <= 1024L || _uiState.value.isRecording) return
+        viewModelScope.launch {
+            val recovered = withContext(Dispatchers.IO) {
+                try {
+                    val meta = if (metaFile.exists()) {
+                        runCatching { org.json.JSONObject(metaFile.readText()) }.getOrNull()
+                    } else null
+                    val toneName = meta?.optString("toneName", "Recovered Take") ?: "Recovered Take"
+                    val bpm = meta?.optInt("bpm", _uiState.value.bpm) ?: _uiState.value.bpm
+                    val sr = meta?.optInt("sampleRate", _uiState.value.settings.sampleRate)
+                        ?: _uiState.value.settings.sampleRate
+                    val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+                    val outWav = File(repository.recordingsDir, "rec_recovered_$ts.wav")
+                    val durMs = audioEngine.convertPcmFileToWav(tempPcm, outWav, sr, 2, 16)
+                    runCatching { tempPcm.delete() }
+                    runCatching { metaFile.delete() }
+                    val entity = RecordingEntity(
+                        title = "$toneName (Recovered)",
+                        durationMs = durMs.coerceAtLeast(100),
+                        bpm = bpm,
+                        toneName = toneName,
+                        wavPath = outWav.absolutePath,
+                        midiPath = "",
+                        eventCount = 0,
+                        tracksSummary = "Recovered from interrupted session",
+                        fileSizeBytes = outWav.length(),
+                        format = "WAV",
+                        folder = AudioStorageManager.MUSIC_STUDIO_FOLDER
+                    )
+                    repository.saveRecording(entity)
+                    entity
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            if (recovered != null) {
+                refreshStorageStats()
+                _uiState.update {
+                    it.copy(
+                        recoveredRecordingBanner = "Recovered \"${recovered.title}\" (${AudioStorageManager.formatDuration(recovered.durationMs)})"
+                    )
+                }
+            }
+        }
+    }
+
+    fun exportRecordingToMusicStudio(rec: RecordingEntity, format: AudioExportFormat) {
+        val app = getApplication<Application>()
+        _uiState.update { it.copy(isExportingAudio = true) }
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                val src = if (format == AudioExportFormat.MIDI) File(rec.midiPath) else File(rec.wavPath)
+                AudioStorageManager.saveToPublicMusicStudio(
+                    context = app,
+                    sourceFile = src,
+                    baseTitle = rec.title,
+                    format = format
+                )
+            }
+            if (res.success && !res.uriString.isNullOrBlank()) {
+                repository.updateRecordingExportInfo(rec.id, res.uriString, format.label)
+                _uiState.update {
+                    it.copy(isExportingAudio = false, lastExportedPath = res.displayPath)
+                }
+                postToast("Saved ${format.label} → ${res.displayPath}")
+            } else {
+                _uiState.update { it.copy(isExportingAudio = false) }
+                postToast(res.error ?: "${format.label} export failed")
+            }
         }
     }
 
     fun exportRecordingWavToUri(rec: RecordingEntity, uri: Uri) {
         val app = getApplication<Application>()
+        _uiState.update { it.copy(isExportingAudio = true) }
         viewModelScope.launch {
-            val ok = withContext(Dispatchers.IO) {
-                try {
-                    val src = File(rec.wavPath)
-                    if (!src.exists()) return@withContext false
-                    app.contentResolver.openOutputStream(uri)?.use { out ->
-                        src.inputStream().use { inp -> inp.copyTo(out) }
-                    } != null
-                } catch (_: Exception) {
-                    false
-                }
+            val res = withContext(Dispatchers.IO) {
+                AudioStorageManager.exportToSafUri(app, File(rec.wavPath), uri, AudioExportFormat.WAV)
             }
-            postToast(if (ok) "Exported WAV: ${rec.title}" else "WAV export failed")
+            if (res.success && !res.uriString.isNullOrBlank()) {
+                repository.updateRecordingExportInfo(rec.id, res.uriString, "WAV")
+                _uiState.update { it.copy(isExportingAudio = false, lastExportedPath = res.displayPath) }
+                postToast("Exported WAV: ${rec.title}")
+            } else {
+                _uiState.update { it.copy(isExportingAudio = false) }
+                postToast(res.error ?: "WAV export failed")
+            }
+        }
+    }
+
+    fun exportRecordingMp3ToUri(rec: RecordingEntity, uri: Uri) {
+        val app = getApplication<Application>()
+        _uiState.update { it.copy(isExportingAudio = true) }
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                AudioStorageManager.exportToSafUri(app, File(rec.wavPath), uri, AudioExportFormat.MP3)
+            }
+            if (res.success && !res.uriString.isNullOrBlank()) {
+                repository.updateRecordingExportInfo(rec.id, res.uriString, "MP3")
+                _uiState.update { it.copy(isExportingAudio = false, lastExportedPath = res.displayPath) }
+                postToast("Exported MP3: ${rec.title}.mp3")
+            } else {
+                _uiState.update { it.copy(isExportingAudio = false) }
+                postToast(res.error ?: "MP3 export failed")
+            }
         }
     }
 
@@ -1843,6 +2108,40 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             postToast(if (ok) "Exported MIDI: ${rec.title}.mid" else "MIDI export failed")
+        }
+    }
+
+    fun copyRecording(rec: RecordingEntity, newTitle: String) {
+        viewModelScope.launch {
+            val copied = withContext(Dispatchers.IO) {
+                repository.copyRecording(rec, newTitle)
+            }
+            refreshStorageStats()
+            postToast(if (copied != null) "Copied as \"${copied.title}\"" else "Failed to copy recording")
+        }
+    }
+
+    fun moveRecordingToUri(rec: RecordingEntity, uri: Uri, format: AudioExportFormat, removeInternalAfter: Boolean) {
+        val app = getApplication<Application>()
+        _uiState.update { it.copy(isExportingAudio = true) }
+        viewModelScope.launch {
+            val res = withContext(Dispatchers.IO) {
+                AudioStorageManager.exportToSafUri(app, File(rec.wavPath), uri, format)
+            }
+            if (res.success && !res.uriString.isNullOrBlank()) {
+                if (removeInternalAfter) {
+                    if (_uiState.value.playingRecordingId == rec.id) stopRecordingPlayback()
+                    repository.deleteRecording(rec)
+                    refreshStorageStats()
+                } else {
+                    repository.updateRecordingExportInfo(rec.id, res.uriString, format.label)
+                }
+                _uiState.update { it.copy(isExportingAudio = false, lastExportedPath = res.displayPath) }
+                postToast("Moved ${format.label} to chosen folder")
+            } else {
+                _uiState.update { it.copy(isExportingAudio = false) }
+                postToast(res.error ?: "Move failed")
+            }
         }
     }
 
@@ -1877,6 +2176,11 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun replayRecording(rec: RecordingEntity) {
+        stopRecordingPlayback()
+        playOrPauseRecording(rec)
+    }
+
     fun stopRecordingPlayback() {
         runCatching {
             mediaPlayer?.stop()
@@ -1894,7 +2198,10 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
 
     fun renameRecording(id: Long, newTitle: String) {
         if (newTitle.isBlank()) return
-        viewModelScope.launch { repository.renameRecording(id, newTitle.trim()) }
+        viewModelScope.launch {
+            repository.renameRecording(id, newTitle.trim())
+            postToast("Renamed to \"${newTitle.trim()}\"")
+        }
     }
 
     fun deleteRecording(rec: RecordingEntity) {
@@ -1902,6 +2209,7 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.deleteRecording(rec)
             refreshStorageStats()
+            postToast("Deleted \"${rec.title}\"")
         }
     }
 
@@ -2521,11 +2829,18 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
         if (isForeground) {
             audioEngine.start()
             refreshAudioOutputRoute()
-        } else if (!_uiState.value.settings.backgroundAudio) {
-            if (_uiState.value.isRhythmPlaying) stopRhythm()
-            if (_uiState.value.isSongPlaying) stopSongPlayback()
-            audioEngine.panic()
-            audioEngine.stop()
+        } else {
+            // Always auto-save unfinished workspace state locally when leaving the app
+            runCatching {
+                repository.saveCrashRecoverySnapshot(buildFullProjectJson())
+                _uiState.update { it.copy(lastAutosaveMs = System.currentTimeMillis()) }
+            }
+            if (!_uiState.value.settings.backgroundAudio) {
+                if (_uiState.value.isRhythmPlaying) stopRhythm()
+                if (_uiState.value.isSongPlaying) stopSongPlayback()
+                audioEngine.panic()
+                audioEngine.stop()
+            }
         }
     }
 

@@ -1,19 +1,30 @@
 package com.example
 
 import android.app.Application
+import android.content.ComponentName
+import android.content.pm.ActivityInfo
 import android.media.AudioManager
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import com.example.audio.AudioStorageManager
+import com.example.audio.DrumKitCatalog
 import com.example.audio.HandMode
 import com.example.audio.KeyboardShortcutAction
 import com.example.audio.PlayMode
 import com.example.audio.SongCatalog
+import com.example.audio.SynthAudioEngine
 import com.example.audio.SynthCatalog
+import com.example.data.RecordingEntity
+import com.example.ui.AppSection
 import com.example.ui.SynthUiState
 import com.example.ui.SynthViewModel
 import com.example.ui.screens.AcademyScreen
+import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.MyRecordingsScreen
 import com.example.ui.screens.RecordingStudioScreen
 import com.example.ui.theme.RedStageXTheme
 import com.example.ui.theme.SynthThemeMode
@@ -21,6 +32,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import java.io.File
+import kotlin.math.PI
+import kotlin.math.sin
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -33,6 +47,54 @@ class WorkstationUpgradeTest {
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun app_launches_to_home_dashboard_and_drum_kits_are_configured() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = SynthViewModel(app)
+        assertEquals(AppSection.HOME, vm.uiState.value.currentSection)
+
+        assertTrue("Expected at least 5 drum kits", DrumKitCatalog.allKits.size >= 5)
+        vm.loadDrumKit("kit_trap808")
+        assertEquals("kit_trap808", vm.uiState.value.activeDrumKitId)
+        assertEquals(16, vm.uiState.value.pads.size)
+
+        vm.openWorkspace(AppSection.GUITAR)
+        assertEquals(AppSection.GUITAR, vm.uiState.value.currentSection)
+        assertEquals("oth_aguitar", vm.uiState.value.primaryTone.id)
+
+        vm.openWorkspace(AppSection.BASS)
+        assertEquals(AppSection.BASS, vm.uiState.value.currentSection)
+        assertEquals("oth_bass", vm.uiState.value.primaryTone.id)
+
+        vm.openWorkspace(AppSection.ORGAN_STUDIO)
+        assertEquals(AppSection.ORGAN_STUDIO, vm.uiState.value.currentSection)
+        assertEquals("org_hammond", vm.uiState.value.primaryTone.id)
+    }
+
+    @Test
+    fun home_screen_displays_clean_instrument_and_studio_categories() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = SynthViewModel(app)
+        composeRule.setContent {
+            RedStageXTheme(themeMode = SynthThemeMode.CRIMSON_STAGE) {
+                HomeScreen(
+                    state = SynthUiState(),
+                    projectsCount = 2,
+                    recordingsCount = 3,
+                    polyVoices = 0,
+                    midiStatus = "Ready",
+                    viewModel = vm
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("MUSIC STUDIO").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_card_piano").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_card_drums").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_card_guitar").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_card_bass").assertIsDisplayed()
+    }
 
     @Test
     fun catalog_includes_new_piano_voices_songs_and_progressions() {
@@ -174,5 +236,120 @@ class WorkstationUpgradeTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithText("INTERACTIVE EAR & THEORY TRAINERS").assertIsDisplayed()
+    }
+
+    @Test
+    fun main_activity_is_strictly_locked_to_landscape_in_manifest() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val info = app.packageManager.getActivityInfo(
+            ComponentName(app, MainActivity::class.java),
+            0
+        )
+        assertTrue(
+            "Expected MainActivity to be locked to landscape orientation",
+            info.screenOrientation == ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE ||
+                info.screenOrientation == ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        )
+    }
+
+    @Test
+    fun recording_pause_resume_stop_state_machine_and_pcm_wav_recovery() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = SynthViewModel(app)
+
+        vm.toggleRecording()
+        assertTrue(vm.uiState.value.isRecording)
+        assertFalse(vm.uiState.value.isRecordingPaused)
+
+        vm.pauseRecording()
+        assertTrue(vm.uiState.value.isRecording)
+        assertTrue(vm.uiState.value.isRecordingPaused)
+
+        vm.resumeRecording()
+        assertTrue(vm.uiState.value.isRecording)
+        assertFalse(vm.uiState.value.isRecordingPaused)
+
+        vm.toggleRecording()
+        assertFalse(vm.uiState.value.isRecording)
+        assertFalse(vm.uiState.value.isRecordingPaused)
+
+        // Verify crash-recovery PCM -> WAV helper writes valid RIFF/WAVE header & payload
+        val engine = SynthAudioEngine()
+        val pcmFile = File.createTempFile("test_rec_", ".pcm", app.cacheDir)
+        val wavFile = File.createTempFile("test_rec_", ".wav", app.cacheDir)
+        try {
+            val sr = 44100
+            val frames = sr / 2 // 0.5 sec stereo 16-bit PCM
+            val pcm = ByteArray(frames * 4)
+            for (i in 0 until frames) {
+                val sample = (sin(2.0 * PI * 440.0 * i / sr) * 16000.0).toInt().toShort()
+                val lo = (sample.toInt() and 0xFF).toByte()
+                val hi = ((sample.toInt() ushr 8) and 0xFF).toByte()
+                val idx = i * 4
+                pcm[idx] = lo; pcm[idx + 1] = hi
+                pcm[idx + 2] = lo; pcm[idx + 3] = hi
+            }
+            pcmFile.writeBytes(pcm)
+            val durMs = engine.convertPcmFileToWav(pcmFile, wavFile, sr, 2, 16)
+            assertEquals(500L, durMs)
+            assertEquals(pcm.size + 44L, wavFile.length())
+            val header = wavFile.readBytes().copyOfRange(0, 12)
+            assertEquals("RIFF", String(header, 0, 4))
+            assertEquals("WAVE", String(header, 8, 4))
+
+            // Verify real MP3 encoding via Jump3r (LAME) produces authentic MPEG/ID3 frame bytes
+            val mp3File = File.createTempFile("test_rec_", ".mp3", app.cacheDir)
+            try {
+                val ok = AudioStorageManager.encodeWavToMp3(wavFile, mp3File, kbps = 128)
+                assertTrue("Expected real MP3 encoding to succeed", ok)
+                assertTrue("Expected non-empty MP3 file", mp3File.length() > 1024L)
+                val mp3Head = mp3File.readBytes()
+                val isId3 = mp3Head.size >= 3 && String(mp3Head, 0, 3) == "ID3"
+                val isMpegSync = mp3Head.size >= 2 && (mp3Head[0].toInt() and 0xFF) == 0xFF && ((mp3Head[1].toInt() and 0xE0) == 0xE0)
+                assertTrue("Expected valid MPEG sync or ID3 header in encoded MP3", isId3 || isMpegSync)
+            } finally {
+                mp3File.delete()
+            }
+        } finally {
+            pcmFile.delete()
+            wavFile.delete()
+        }
+    }
+
+    @Test
+    fun my_recordings_screen_displays_metadata_and_confirms_before_delete() {
+        val app = ApplicationProvider.getApplicationContext<Application>()
+        val vm = SynthViewModel(app)
+        val fakeRec = RecordingEntity(
+            id = 42L,
+            title = "Studio Grand Take",
+            durationMs = 12_400L,
+            bpm = 120,
+            toneName = "Concert Grand",
+            wavPath = File(app.cacheDir, "missing.wav").absolutePath,
+            midiPath = "",
+            eventCount = 12,
+            tracksSummary = "Concert Grand + Rhythm",
+            fileSizeBytes = 2_048_000L,
+            format = "MP3"
+        )
+        composeRule.setContent {
+            RedStageXTheme(themeMode = SynthThemeMode.CRIMSON_STAGE) {
+                MyRecordingsScreen(
+                    state = SynthUiState(recordingsBytes = 2_048_000L),
+                    recordings = listOf(fakeRec),
+                    viewModel = vm
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Studio Grand Take").assertIsDisplayed()
+        composeRule.onNodeWithText("MP3").assertIsDisplayed()
+
+        // Clicking delete opens confirmation dialog rather than deleting directly
+        composeRule.onNodeWithTag("rec_delete_42").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Delete Recording?").assertIsDisplayed()
+        composeRule.onNodeWithTag("confirm_delete_recording_btn").assertIsDisplayed()
     }
 }

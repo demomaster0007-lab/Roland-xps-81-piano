@@ -10,6 +10,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "user_presets")
@@ -38,7 +40,11 @@ data class RecordingEntity(
     val midiPath: String,
     val eventCount: Int,
     val tracksSummary: String,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val fileSizeBytes: Long = 0L,
+    val format: String = "WAV",
+    val exportedUri: String = "",
+    val folder: String = "MyMusicStudio"
 )
 
 @Entity(tableName = "favorite_tones")
@@ -171,6 +177,12 @@ interface SynthDao {
 
     @Query("UPDATE recordings SET title = :newTitle WHERE id = :id")
     suspend fun renameRecording(id: Long, newTitle: String)
+
+    @Query("UPDATE recordings SET exportedUri = :exportedUri, format = :format WHERE id = :id")
+    suspend fun updateRecordingExportInfo(id: Long, exportedUri: String, format: String)
+
+    @Query("UPDATE recordings SET fileSizeBytes = :fileSizeBytes WHERE id = :id")
+    suspend fun updateRecordingSize(id: Long, fileSizeBytes: Long)
 
     @Query("DELETE FROM recordings WHERE id = :id")
     suspend fun deleteRecording(id: Long)
@@ -309,7 +321,7 @@ interface SynthDao {
         CustomSongEntity::class,
         StudioConfigEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class SynthDatabase : RoomDatabase() {
@@ -318,13 +330,25 @@ abstract class SynthDatabase : RoomDatabase() {
     companion object {
         @Volatile private var instance: SynthDatabase? = null
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE recordings ADD COLUMN fileSizeBytes INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE recordings ADD COLUMN format TEXT NOT NULL DEFAULT 'WAV'")
+                db.execSQL("ALTER TABLE recordings ADD COLUMN exportedUri TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE recordings ADD COLUMN folder TEXT NOT NULL DEFAULT 'MyMusicStudio'")
+            }
+        }
+
         fun get(context: Context): SynthDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext,
                     SynthDatabase::class.java,
                     "redstage_x_synth.db"
-                ).fallbackToDestructiveMigration(true).build().also { instance = it }
+                ).addMigrations(MIGRATION_3_4)
+                    .fallbackToDestructiveMigration(true)
+                    .build()
+                    .also { instance = it }
             }
         }
     }

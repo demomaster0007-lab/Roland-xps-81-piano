@@ -7,8 +7,10 @@ import android.os.Process
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.io.BufferedOutputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -93,11 +95,15 @@ class SynthAudioEngine(
     private val _audioError = MutableStateFlow<String?>(null)
     val audioError: StateFlow<String?> = _audioError.asStateFlow()
 
-    // Live audio WAV recording buffer
+    // Live audio WAV recording buffer + crash-safe temp file stream
     private val isRecordingAudio = AtomicBoolean(false)
+    private val isRecordingPaused = AtomicBoolean(false)
     private val recordLock = ReentrantLock()
     private var recordedPcm = ByteArrayOutputStream()
     private val recordedSampleFrames = AtomicInteger(0)
+    private var tempRecordingFile: File? = null
+    private var tempMetaFile: File? = null
+    private var tempPcmOut: BufferedOutputStream? = null
 
     // Editable custom sample workshop buffer
     @Volatile private var customSampleData: FloatArray? = null
@@ -311,7 +317,7 @@ class SynthAudioEngine(
                     break
                 }
 
-                if (isRecordingAudio.get()) {
+                if (isRecordingAudio.get() && !isRecordingPaused.get()) {
                     var bi = 0
                     for (i in pcmShort.indices) {
                         val s = pcmShort[i].toInt()
@@ -319,7 +325,12 @@ class SynthAudioEngine(
                         recordBytes[bi++] = ((s ushr 8) and 0xFF).toByte()
                     }
                     recordLock.withLock {
-                        recordedPcm.write(recordBytes, 0, recordBytes.size)
+                        val stream = tempPcmOut
+                        if (stream != null) {
+                            runCatching { stream.write(recordBytes, 0, recordBytes.size) }
+                        } else {
+                            recordedPcm.write(recordBytes, 0, recordBytes.size)
+                        }
                         recordedSampleFrames.addAndGet(framesPerBlock)
                     }
                 }
@@ -558,26 +569,136 @@ class SynthAudioEngine(
         }
     }
 
-    // --- RECORDING ---
-    fun startAudioRecording() {
+    // --- RECORDING (PAUSE / RESUME / CRASH-SAFE STREAMING) ---
+    fun startAudioRecording(
+        tempPcm: File? = null,
+        metaFile: File? = null,
+        metaJson: String? = null
+    ) {
         recordLock.withLock {
+            runCatching { tempPcmOut?.close() }
+            tempPcmOut = null
+            tempRecordingFile = tempPcm
+            tempMetaFile = metaFile
             recordedPcm = ByteArrayOutputStream()
             recordedSampleFrames.set(0)
+            if (tempPcm != null) {
+                runCatching {
+                    tempPcm.parentFile?.mkdirs()
+                    tempPcmOut = BufferedOutputStream(FileOutputStream(tempPcm, false), 16 * 1024)
+                    if (metaFile != null && !metaJson.isNullOrBlank()) {
+                        metaFile.writeText(metaJson)
+                    }
+                }
+            }
         }
+        isRecordingPaused.set(false)
         isRecordingAudio.set(true)
+    }
+
+    fun pauseAudioRecording() {
+        if (!isRecordingAudio.get()) return
+        isRecordingPaused.set(true)
+        recordLock.withLock {
+            runCatching { tempPcmOut?.flush() }
+        }
+    }
+
+    fun resumeAudioRecording() {
+        if (!isRecordingAudio.get()) return
+        isRecordingPaused.set(false)
+    }
+
+    fun isAudioRecordingPaused(): Boolean = isRecordingPaused.get()
+
+    fun cancelAudioRecording() {
+        isRecordingAudio.set(false)
+        isRecordingPaused.set(false)
+        recordLock.withLock {
+            runCatching { tempPcmOut?.close() }
+            tempPcmOut = null
+            recordedPcm.reset()
+            recordedSampleFrames.set(0)
+            runCatching { tempRecordingFile?.delete() }
+            runCatching { tempMetaFile?.delete() }
+            tempRecordingFile = null
+            tempMetaFile = null
+        }
     }
 
     fun stopAudioRecordingToWav(outputFile: File): Long {
         isRecordingAudio.set(false)
-        val pcmBytes: ByteArray
+        isRecordingPaused.set(false)
         val frames: Int
+        val tempFile: File?
+        val metaFile: File?
+        val memBytes: ByteArray?
+        val sr = sampleRate
         recordLock.withLock {
-            pcmBytes = recordedPcm.toByteArray()
+            runCatching {
+                tempPcmOut?.flush()
+                tempPcmOut?.close()
+            }
+            tempPcmOut = null
+            tempFile = tempRecordingFile
+            metaFile = tempMetaFile
+            tempRecordingFile = null
+            tempMetaFile = null
             frames = recordedSampleFrames.get()
+            recordedSampleFrames.set(0)
+            memBytes = if (tempFile != null && tempFile.exists()) null else recordedPcm.toByteArray()
             recordedPcm.reset()
         }
-        writeWavFile(outputFile, pcmBytes, sampleRate, 2, 16)
-        return (frames.toLong() * 1000L) / sampleRate.toLong()
+        outputFile.parentFile?.mkdirs()
+        return if (tempFile != null && tempFile.exists()) {
+            val durMs = convertPcmFileToWav(tempFile, outputFile, sr, 2, 16)
+            runCatching { tempFile.delete() }
+            runCatching { metaFile?.delete() }
+            durMs
+        } else {
+            val bytes = memBytes ?: ByteArray(0)
+            writeWavFile(outputFile, bytes, sr, 2, 16)
+            (frames.toLong() * 1000L) / sr.toLong()
+        }
+    }
+
+    fun convertPcmFileToWav(
+        pcmFile: File,
+        outputFile: File,
+        sampleRate: Int,
+        channels: Int = 2,
+        bitsPerSample: Int = 16
+    ): Long {
+        val rawSize = pcmFile.length().coerceAtLeast(0L)
+        val bytesPerFrame = (channels * bitsPerSample) / 8
+        val alignedSize = (rawSize / bytesPerFrame) * bytesPerFrame
+        val dataBytesInt = alignedSize.coerceAtMost(Int.MAX_VALUE.toLong() - 44L).toInt()
+        val byteRate = sampleRate * bytesPerFrame
+        val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray()); putInt(dataBytesInt + 36); put("WAVE".toByteArray())
+            put("fmt ".toByteArray()); putInt(16); putShort(1.toShort()); putShort(channels.toShort())
+            putInt(sampleRate); putInt(byteRate); putShort(bytesPerFrame.toShort())
+            putShort(bitsPerSample.toShort()); put("data".toByteArray()); putInt(dataBytesInt)
+        }.array()
+        outputFile.parentFile?.mkdirs()
+        FileOutputStream(outputFile).use { out ->
+            out.write(header)
+            if (alignedSize > 0L) {
+                FileInputStream(pcmFile).use { inp ->
+                    val buf = ByteArray(16 * 1024)
+                    var remaining = alignedSize
+                    while (remaining > 0L) {
+                        val toRead = min(buf.size.toLong(), remaining).toInt()
+                        val read = inp.read(buf, 0, toRead)
+                        if (read <= 0) break
+                        out.write(buf, 0, read)
+                        remaining -= read
+                    }
+                }
+            }
+        }
+        val frames = alignedSize / bytesPerFrame.coerceAtLeast(1)
+        return (frames * 1000L) / sampleRate.coerceAtLeast(1).toLong()
     }
 
     // --- SAMPLE WORKSHOP ---
