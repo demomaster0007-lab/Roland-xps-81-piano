@@ -286,6 +286,9 @@ fun SoundEditorScreen(
                 FxSliderRow("Pitch Shifter", "${if (fx.pitchShiftSemis >= 0) "+" else ""}${fx.pitchShiftSemis} st", (fx.pitchShiftSemis + 12) / 24f) { v ->
                     viewModel.updateEffects { it.copy(pitchShiftSemis = ((v * 24f) - 12f).toInt()) }
                 }
+                FxSliderRow("Fine Tuning", "${if (fx.fineTuneCents > 0) "+" else ""}${fx.fineTuneCents} ct", (fx.fineTuneCents + 50) / 100f) { v ->
+                    viewModel.setFineTuneCents(((v * 100f) - 50f).toInt())
+                }
             }
         }
 
@@ -300,6 +303,14 @@ fun SoundEditorScreen(
                 }
                 FxSliderRow("Stereo Width", "${(fx.stereoWidth * 100).toInt()}%", fx.stereoWidth) { v ->
                     viewModel.updateEffects { it.copy(stereoWidth = v) }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(if (fx.monoOutput) "Output Mode: Mono" else "Output Mode: Stereo", style = MaterialTheme.typography.bodyMedium, color = SilkScreenWhite)
+                    Switch(checked = fx.monoOutput, onCheckedChange = { viewModel.toggleMonoOutput() })
                 }
                 OutlinedButton(
                     onClick = { viewModel.updateEffects { EffectsConfig(masterVolume = it.masterVolume) } },

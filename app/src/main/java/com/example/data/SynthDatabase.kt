@@ -155,6 +155,14 @@ data class StudioConfigEntity(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "custom_collections")
+data class CustomCollectionEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val toneIdsCsv: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
 @Dao
 interface SynthDao {
     @Query("SELECT * FROM user_presets ORDER BY createdAt DESC")
@@ -301,6 +309,19 @@ interface SynthDao {
 
     @Query("DELETE FROM studio_configs WHERE id = :id")
     suspend fun deleteStudioConfig(id: Long)
+
+    // Custom Instrument Collections
+    @Query("SELECT * FROM custom_collections ORDER BY createdAt DESC")
+    fun observeCustomCollections(): Flow<List<CustomCollectionEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCustomCollection(collection: CustomCollectionEntity): Long
+
+    @Query("UPDATE custom_collections SET toneIdsCsv = :csv WHERE id = :id")
+    suspend fun updateCollectionTones(id: Long, csv: String)
+
+    @Query("DELETE FROM custom_collections WHERE id = :id")
+    suspend fun deleteCustomCollection(id: Long)
 }
 
 @Database(
@@ -319,9 +340,10 @@ interface SynthDao {
         FavoriteSongEntity::class,
         RecentSongEntity::class,
         CustomSongEntity::class,
-        StudioConfigEntity::class
+        StudioConfigEntity::class,
+        CustomCollectionEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class SynthDatabase : RoomDatabase() {
@@ -339,13 +361,25 @@ abstract class SynthDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `custom_collections` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`name` TEXT NOT NULL, " +
+                        "`toneIdsCsv` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL)"
+                )
+            }
+        }
+
         fun get(context: Context): SynthDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext,
                     SynthDatabase::class.java,
                     "redstage_x_synth.db"
-                ).addMigrations(MIGRATION_3_4)
+                ).addMigrations(MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigration(true)
                     .build()
                     .also { instance = it }

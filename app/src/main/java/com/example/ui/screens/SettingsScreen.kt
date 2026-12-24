@@ -94,6 +94,16 @@ fun SettingsScreen(
                         }, Modifier.weight(1f), LedAmberOn)
                     }
                 }
+                Spacer(Modifier.height(6.dp))
+                val ct = state.effects.fineTuneCents
+                Text("Fine Tuning: ${if (ct > 0) "+" else ""}$ct cents", style = MaterialTheme.typography.bodySmall, color = SilkScreenDim)
+                Slider(
+                    value = (ct + 50) / 100f,
+                    onValueChange = { v -> viewModel.setFineTuneCents(((v * 100f) - 50f).toInt()) }
+                )
+                ToggleRow("Mono Output Mode (Off = Stereo)", state.effects.monoOutput) {
+                    viewModel.toggleMonoOutput()
+                }
             }
         }
 
@@ -237,6 +247,14 @@ fun SettingsScreen(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Custom Samples", style = MaterialTheme.typography.bodySmall, color = SilkScreenDim)
                     Text("${state.samplesBytes / 1024} KB", fontFamily = ShareTechMonoFontFamily, fontSize = 11.sp, color = SilkScreenWhite)
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Sound Expansion Packs", style = MaterialTheme.typography.bodySmall, color = SilkScreenDim)
+                    Text("${state.packStorageBytes / 1024} KB", fontFamily = ShareTechMonoFontFamily, fontSize = 11.sp, color = SilkScreenWhite)
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Available Device Space", style = MaterialTheme.typography.bodySmall, color = SilkScreenDim)
+                    Text("${state.availableStorageBytes / (1024L * 1024L)} MB", fontFamily = ShareTechMonoFontFamily, fontSize = 11.sp, color = LedGreenOn)
                 }
                 Spacer(Modifier.height(6.dp))
                 Button(

@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Speed
@@ -26,6 +27,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -62,7 +64,8 @@ fun DiagnosticsScreen(
     onSaveBackupSnapshot: () -> Unit,
     onTogglePack: (String) -> Unit,
     onPreviewPackTone: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onDeletePack: (String) -> Unit = {}
 ) {
     val chassis = LocalSynthChassis.current
     val backupText = if (uiState.lastAutosaveMs > 0L) {
@@ -125,6 +128,16 @@ fun DiagnosticsScreen(
                     Text("${uiState.recordingsBytes / 1024} KB", fontFamily = ShareTechMonoFontFamily, color = SilkScreenWhite)
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Downloaded Sound Packs", color = SilkScreenDim)
+                    val packKb = uiState.packStorageBytes / 1024
+                    Text(if (packKb >= 1024) "${packKb / 1024} MB" else "$packKb KB", fontFamily = ShareTechMonoFontFamily, color = SilkScreenWhite)
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Available Device Space", color = SilkScreenDim)
+                    val freeMb = uiState.availableStorageBytes / (1024L * 1024L)
+                    Text(if (freeMb >= 1024) "${"%.1f".format(freeMb / 1024f)} GB free" else "$freeMb MB free", fontFamily = ShareTechMonoFontFamily, color = Color(0xFF69F0AE))
+                }
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text("Last Backup Snapshot", color = SilkScreenDim)
                     Text(backupText, fontFamily = ShareTechMonoFontFamily, color = SilkScreenWhite)
                 }
@@ -155,10 +168,12 @@ fun DiagnosticsScreen(
             }
         }
 
-        // 14 Expansion Sound Packs
+        // Core Sound Banks & Downloadable Expansion Packs
         Text("SOUND LIBRARY EXPANSION PACKS (${SynthCatalog.soundPacks.size})", style = MaterialTheme.typography.titleSmall, color = chassis.secondaryLed)
         SynthCatalog.soundPacks.forEach { pack ->
-            val installed = pack.id in installedPackIds || pack.isCoreBundled
+            val downloaded = pack.id in installedPackIds
+            val installed = downloaded || pack.isCoreBundled
+            val isDownloading = uiState.downloadingPackId == pack.id
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF161315))
@@ -171,40 +186,71 @@ fun DiagnosticsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(pack.name, color = SilkScreenWhite, fontWeight = FontWeight.SemiBold)
+                            val statusText = when {
+                                pack.isCoreBundled -> "Core Bundled (Ready)"
+                                isDownloading -> "Downloading ${(uiState.downloadProgress * 100).toInt()}%..."
+                                downloaded -> "Downloaded & Ready"
+                                else -> "Available Download"
+                            }
                             Text(
-                                "${pack.tonesCount} tones · ${pack.sizeMb} MB · ${if (installed) "Offline Ready" else "Available"}",
+                                "${pack.tonesCount} tones · ${pack.sizeMb} MB · $statusText",
                                 fontFamily = ShareTechMonoFontFamily,
                                 fontSize = 10.sp,
                                 color = if (installed) Color(0xFF69F0AE) else chassis.lcdTextDim
                             )
                         }
                         if (installed) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = "Offline ready", tint = Color(0xFF69F0AE))
+                            Icon(Icons.Default.CheckCircle, contentDescription = "Pack installed", tint = Color(0xFF69F0AE))
                         }
                     }
                     Text(pack.description, style = MaterialTheme.typography.bodySmall, color = SilkScreenDim)
+                    if (isDownloading) {
+                        LinearProgressIndicator(
+                            progress = { uiState.downloadProgress.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(6.dp),
+                            color = Color(0xFFFFD166)
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { onPreviewPackTone(pack.sampleToneId) },
+                            enabled = installed,
                             modifier = Modifier.height(48.dp)
                         ) {
                             Icon(Icons.Default.PlayArrow, contentDescription = "Preview pack tone")
                             Spacer(Modifier.width(4.dp))
                             Text("Preview")
                         }
-                        Button(
-                            onClick = { onTogglePack(pack.id) },
-                            modifier = Modifier.height(48.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (pack.id in installedPackIds) Color(0xFF2E7D32) else chassis.accentLed
-                            )
-                        ) {
-                            Icon(
-                                if (pack.id in installedPackIds) Icons.Default.CheckCircle else Icons.Default.Download,
-                                contentDescription = "Toggle pack offline state"
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text(if (pack.id in installedPackIds) "Pinned" else "Pin Offline")
+                        if (pack.isCoreBundled) {
+                            Button(
+                                onClick = {},
+                                enabled = false,
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                Icon(Icons.Default.CheckCircle, contentDescription = "Core bundled")
+                                Spacer(Modifier.width(4.dp))
+                                Text("Core Included")
+                            }
+                        } else if (downloaded) {
+                            OutlinedButton(
+                                onClick = { onDeletePack(pack.id) },
+                                modifier = Modifier.height(48.dp).testTag("diag_delete_${pack.id}")
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete pack ${pack.name}", tint = Color(0xFFFF5252))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Delete (${pack.sizeMb} MB)", color = Color(0xFFFF5252))
+                            }
+                        } else {
+                            Button(
+                                onClick = { onTogglePack(pack.id) },
+                                enabled = !isDownloading && uiState.downloadingPackId == null,
+                                modifier = Modifier.height(48.dp).testTag("diag_download_${pack.id}"),
+                                colors = ButtonDefaults.buttonColors(containerColor = chassis.accentLed)
+                            ) {
+                                Icon(Icons.Default.Download, contentDescription = "Download ${pack.name}")
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (isDownloading) "${(uiState.downloadProgress * 100).toInt()}%" else "Download (${pack.sizeMb} MB)")
+                            }
                         }
                     }
                 }

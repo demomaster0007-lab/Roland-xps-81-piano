@@ -12,7 +12,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -21,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.ui.Alignment
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -42,6 +49,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.audio.SynthCatalog
 import com.example.ui.AppSection
 import com.example.ui.SynthViewModel
+import com.example.ui.components.FloatingInstrumentDropdown
 import com.example.ui.components.WorkspaceHeader
 import com.example.ui.screens.AcademyScreen
 import com.example.ui.screens.AiStudioScreen
@@ -200,6 +208,7 @@ private fun MusicStudioApp(viewModel: SynthViewModel) {
     val recentSongIds by viewModel.recentSongIds.collectAsStateWithLifecycle()
     val customSongs by viewModel.customSongs.collectAsStateWithLifecycle()
     val studioConfigs by viewModel.studioConfigs.collectAsStateWithLifecycle()
+    val customCollections by viewModel.customCollections.collectAsStateWithLifecycle()
     val midiDevices by viewModel.midiEngine.devices.collectAsStateWithLifecycle()
     val midiStatus by viewModel.midiEngine.status.collectAsStateWithLifecycle()
     val midiLog by viewModel.midiEngine.monitorLog.collectAsStateWithLifecycle()
@@ -215,14 +224,17 @@ private fun MusicStudioApp(viewModel: SynthViewModel) {
         }
     }
 
-    // Back navigation cleanly returns to Home dashboard from any workspace
-    BackHandler(enabled = state.immersiveKeyboard) {
+    // Back navigation cleanly closes dropdown or returns to Home dashboard
+    BackHandler(enabled = state.instrumentDropdownOpen) {
+        viewModel.setInstrumentDropdownOpen(false)
+    }
+    BackHandler(enabled = state.immersiveKeyboard && !state.instrumentDropdownOpen) {
         viewModel.toggleImmersiveKeyboard()
     }
-    BackHandler(enabled = state.currentSection == AppSection.KEYBOARD && !state.pianoSimpleMode && !state.immersiveKeyboard) {
+    BackHandler(enabled = state.currentSection == AppSection.KEYBOARD && !state.pianoSimpleMode && !state.immersiveKeyboard && !state.instrumentDropdownOpen) {
         viewModel.togglePianoSimpleMode()
     }
-    BackHandler(enabled = state.currentSection != AppSection.HOME && !state.immersiveKeyboard && !(state.currentSection == AppSection.KEYBOARD && !state.pianoSimpleMode)) {
+    BackHandler(enabled = state.currentSection != AppSection.HOME && !state.immersiveKeyboard && !state.instrumentDropdownOpen && !(state.currentSection == AppSection.KEYBOARD && !state.pianoSimpleMode)) {
         viewModel.navigateTo(AppSection.HOME)
     }
 
@@ -268,6 +280,11 @@ private fun MusicStudioApp(viewModel: SynthViewModel) {
                         AppSection.MY_RECORDINGS -> "${recordings.size} saved takes · Music/MyMusicStudio/"
                         else -> "${state.bpm} BPM · ${state.primaryTone.name}"
                     }
+                    val showToolbarSelector = state.currentSection !in setOf(
+                        AppSection.HOME,
+                        AppSection.MY_PROJECTS,
+                        AppSection.MY_RECORDINGS
+                    )
                     WorkspaceHeader(
                         title = state.currentSection.label,
                         subtitle = subtitle,
@@ -278,6 +295,10 @@ private fun MusicStudioApp(viewModel: SynthViewModel) {
                                 viewModel.navigateTo(AppSection.HOME)
                             }
                         },
+                        currentToneName = if (showToolbarSelector) state.primaryTone.name else null,
+                        currentCategoryLabel = if (showToolbarSelector) state.primaryTone.category.shortLabel else null,
+                        isToneDropdownOpen = state.instrumentDropdownOpen,
+                        onToneSelectorClick = if (showToolbarSelector) viewModel::toggleInstrumentDropdown else null,
                         isRecording = state.isRecording,
                         isRecordingPaused = state.isRecordingPaused,
                         recordingElapsedMs = state.recordingElapsedMs,
@@ -286,11 +307,12 @@ private fun MusicStudioApp(viewModel: SynthViewModel) {
                     )
                 }
 
-                Crossfade(
-                    targetState = state.currentSection,
-                    label = "workspace",
-                    modifier = Modifier.weight(1f).fillMaxWidth()
-                ) { section ->
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    Crossfade(
+                        targetState = state.currentSection,
+                        label = "workspace",
+                        modifier = Modifier.fillMaxSize()
+                    ) { section ->
                     when (section) {
                         AppSection.HOME -> HomeScreen(
                             state = state,
@@ -359,7 +381,14 @@ private fun MusicStudioApp(viewModel: SynthViewModel) {
                             recordings = recordings,
                             viewModel = viewModel
                         )
-                        AppSection.INSTRUMENTS -> InstrumentsScreen(state, favoriteIds, recentIds, viewModel)
+                        AppSection.INSTRUMENTS -> InstrumentsScreen(
+                            state = state,
+                            favoriteIds = favoriteIds,
+                            recentIds = recentIds,
+                            installedPackIds = installedPackIds,
+                            customCollections = customCollections,
+                            viewModel = viewModel
+                        )
                         AppSection.SYNTH_LAB -> SynthLabScreen(
                             uiState = state,
                             telemetry = telemetry,
@@ -448,11 +477,40 @@ private fun MusicStudioApp(viewModel: SynthViewModel) {
                             onRunIntegrityCheck = viewModel::runSampleIntegrityCheck,
                             onSaveBackupSnapshot = viewModel::triggerCrashRecoverySnapshot,
                             onTogglePack = viewModel::togglePackInstalled,
+                            onDeletePack = viewModel::deleteSoundPack,
                             onPreviewPackTone = { toneId ->
                                 viewModel.selectPrimaryTone(SynthCatalog.findById(toneId), preview = true)
                             }
                         )
                         AppSection.SETTINGS -> SettingsScreen(state, viewModel)
+                    }
+                }
+
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = state.instrumentDropdownOpen,
+                        enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
+                        exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top)
+                    ) {
+                        FloatingInstrumentDropdown(
+                            currentTone = state.primaryTone,
+                            selectedSection = state.librarySection,
+                            favoriteIds = favoriteIds,
+                            recentIds = recentIds,
+                            installedPackIds = installedPackIds,
+                            customCollections = customCollections,
+                            downloadingPackId = state.downloadingPackId,
+                            downloadProgress = state.downloadProgress,
+                            onSelectSection = viewModel::selectLibrarySection,
+                            onSelectTone = { tone ->
+                                viewModel.selectPrimaryTone(tone, preview = true, autoCloseDropdown = true)
+                            },
+                            onToggleFavorite = viewModel::toggleFavorite,
+                            onDownloadPack = viewModel::downloadSoundPack,
+                            onCreateCollection = viewModel::createCustomCollection,
+                            onToggleToneInCollection = viewModel::toggleToneInCollection,
+                            onDeleteCollection = viewModel::deleteCustomCollection,
+                            onDismiss = { viewModel.setInstrumentDropdownOpen(false) }
+                        )
                     }
                 }
             }

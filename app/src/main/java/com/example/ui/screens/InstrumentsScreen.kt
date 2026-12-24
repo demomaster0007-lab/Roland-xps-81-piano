@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Layers
@@ -27,6 +29,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -42,11 +45,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.audio.LibrarySection
 import com.example.audio.SynthCatalog
-import com.example.audio.ToneCategory
+import com.example.audio.matchesLibrarySection
+import com.example.data.CustomCollectionEntity
 import com.example.ui.SynthUiState
 import com.example.ui.SynthViewModel
 import com.example.ui.theme.CrimsonBright
+import com.example.ui.theme.GoldAccent
+import com.example.ui.theme.GoldBright
+import com.example.ui.theme.GoldDeep
 import com.example.ui.theme.LedAmberOn
 import com.example.ui.theme.LedCyanOn
 import com.example.ui.theme.LedRedOn
@@ -64,23 +72,41 @@ fun InstrumentsScreen(
     favoriteIds: List<String>,
     recentIds: List<String>,
     viewModel: SynthViewModel,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    installedPackIds: List<String> = emptyList(),
+    customCollections: List<CustomCollectionEntity> = emptyList()
 ) {
     val chassis = LocalSynthChassis.current
     var query by remember { mutableStateOf("") }
-    var filterTab by remember { mutableStateOf("ALL") } // ALL, FAV, RECENT, or ToneCategory.name
+    var selectedSection by remember { mutableStateOf(LibrarySection.ALL) }
 
-    val filtered = remember(query, filterTab, favoriteIds, recentIds) {
-        val base = when (filterTab) {
-            "ALL" -> SynthCatalog.tones
-            "FAV" -> SynthCatalog.tones.filter { it.id in favoriteIds }
-            "RECENT" -> recentIds.mapNotNull { id -> SynthCatalog.tones.firstOrNull { it.id == id } }
-            else -> SynthCatalog.tones.filter { it.category.name == filterTab }
+    val favoriteSet = remember(favoriteIds) { favoriteIds.toSet() }
+    val recentSet = remember(recentIds) { recentIds.toSet() }
+    val installedPackSet = remember(installedPackIds) { installedPackIds.toSet() }
+    val customToneSet = remember(customCollections) {
+        customCollections.flatMap { it.toneIdsCsv.split(",") }.filter { it.isNotBlank() }.toSet()
+    }
+
+    val filtered = remember(query, selectedSection, favoriteSet, recentSet, installedPackSet, customToneSet, recentIds) {
+        val base = SynthCatalog.tones.filter { tone ->
+            tone.matchesLibrarySection(
+                section = selectedSection,
+                favoriteIds = favoriteSet,
+                recentIds = recentSet,
+                installedPacks = installedPackSet,
+                customToneIds = customToneSet
+            )
         }
-        if (query.isBlank()) base
-        else base.filter {
+        val ordered = if (selectedSection == LibrarySection.RECENT) {
+            val rank = recentIds.withIndex().associate { it.value to it.index }
+            base.sortedBy { rank[it.id] ?: Int.MAX_VALUE }
+        } else base
+        if (query.isBlank()) ordered
+        else ordered.filter {
             it.name.contains(query, ignoreCase = true) ||
-                it.category.label.contains(query, ignoreCase = true)
+                it.category.label.contains(query, ignoreCase = true) ||
+                it.subCategory.contains(query, ignoreCase = true) ||
+                it.inspirationTag.contains(query, ignoreCase = true)
         }
     }
 
@@ -137,16 +163,17 @@ fun InstrumentsScreen(
                 .testTag("instrument_search_input")
         )
 
-        // Category Filter Chips
+        // Library Section Filter Chips
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            FilterChipTab("ALL", "ALL", filterTab == "ALL") { filterTab = "ALL" }
-            FilterChipTab("FAV", "★ FAV (${favoriteIds.size})", filterTab == "FAV") { filterTab = "FAV" }
-            FilterChipTab("RECENT", "RECENT", filterTab == "RECENT") { filterTab = "RECENT" }
-            ToneCategory.entries.forEach { cat ->
-                FilterChipTab(cat.name, cat.shortLabel, filterTab == cat.name) { filterTab = cat.name }
+            LibrarySection.entries.forEach { sec ->
+                val label = when (sec) {
+                    LibrarySection.FAVORITES -> "★ FAV (${favoriteIds.size})"
+                    else -> sec.label.uppercase()
+                }
+                FilterChipTab(sec.name, label, selectedSection == sec) { selectedSection = sec }
             }
         }
 
@@ -158,7 +185,10 @@ fun InstrumentsScreen(
             items(filtered, key = { it.id }) { tone ->
                 val isPrimary = state.primaryTone.id == tone.id
                 val isSecondary = state.secondaryTone.id == tone.id
-                val isFav = tone.id in favoriteIds
+                val isFav = tone.id in favoriteSet
+                val pack = tone.packId?.let { SynthCatalog.findPackById(it) }
+                val isInstalled = pack == null || pack.isCoreBundled || (tone.packId in installedPackSet)
+                val isDownloading = state.downloadingPackId != null && state.downloadingPackId == tone.packId
 
                 Row(
                     modifier = Modifier
@@ -168,13 +198,16 @@ fun InstrumentsScreen(
                         .border(
                             width = if (isPrimary || isSecondary) 1.5.dp else 1.dp,
                             color = when {
-                                isPrimary -> CrimsonBright
+                                isPrimary -> GoldBright
                                 isSecondary -> LedCyanOn
                                 else -> MetalBezel
                             },
                             shape = RoundedCornerShape(10.dp)
                         )
-                        .clickable { viewModel.selectPrimaryTone(tone, preview = true) }
+                        .clickable {
+                            if (isInstalled) viewModel.selectPrimaryTone(tone, preview = true)
+                            else if (pack != null && !isDownloading) viewModel.downloadSoundPack(pack.id)
+                        }
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -182,26 +215,78 @@ fun InstrumentsScreen(
                         text = tone.number.toString().padStart(3, '0'),
                         fontFamily = ShareTechMonoFontFamily,
                         fontSize = 13.sp,
-                        color = if (isPrimary) LedAmberOn else SilkScreenDim,
+                        color = if (isPrimary) GoldBright else SilkScreenDim,
                         modifier = Modifier.width(34.dp)
                     )
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(tone.name, style = MaterialTheme.typography.titleMedium, color = SilkScreenWhite)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(
-                                tone.category.label.uppercase(),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = chassis.lcdTextDim
+                                tone.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (isPrimary) GoldBright else SilkScreenWhite
                             )
-                            if (isPrimary) Text("UPPER", style = MaterialTheme.typography.labelMedium, color = CrimsonBright)
+                            if (tone.inspirationTag.isNotEmpty()) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(GoldDeep)
+                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        tone.inspirationTag,
+                                        fontFamily = ShareTechMonoFontFamily,
+                                        fontSize = 9.sp,
+                                        color = GoldBright
+                                    )
+                                }
+                            }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            val sub = if (tone.subCategory.isNotEmpty()) "${tone.category.label.uppercase()} · ${tone.subCategory}" else tone.category.label.uppercase()
+                            Text(sub, style = MaterialTheme.typography.labelMedium, color = chassis.lcdTextDim)
+                            if (isPrimary) Text("ACTIVE", style = MaterialTheme.typography.labelMedium, color = GoldBright)
                             if (isSecondary) Text("LOWER", style = MaterialTheme.typography.labelMedium, color = LedCyanOn)
+                            if (!isInstalled && pack != null) {
+                                Text("${pack.name} (${pack.sizeMb} MB)", style = MaterialTheme.typography.labelMedium, color = LedAmberOn)
+                            }
                         }
                     }
-                    IconButton(onClick = { viewModel.selectPrimaryTone(tone, preview = true) }) {
-                        Icon(Icons.Default.PlayArrow, contentDescription = "Audition ${tone.name}", tint = LedCyanOn)
-                    }
-                    IconButton(onClick = { viewModel.selectSecondaryTone(tone) }) {
-                        Icon(Icons.Default.Layers, contentDescription = "Assign ${tone.name} to Dual/Split layer", tint = if (isSecondary) LedCyanOn else SilkScreenDim)
+                    if (!isInstalled && pack != null) {
+                        if (isDownloading) {
+                            Column(modifier = Modifier.width(84.dp).padding(end = 4.dp), horizontalAlignment = Alignment.End) {
+                                LinearProgressIndicator(
+                                    progress = { state.downloadProgress.coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth().height(4.dp),
+                                    color = GoldBright
+                                )
+                                Text("${(state.downloadProgress * 100).toInt()}%", fontFamily = ShareTechMonoFontFamily, fontSize = 9.sp, color = GoldBright)
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(GoldDeep)
+                                    .border(1.dp, GoldAccent, RoundedCornerShape(8.dp))
+                                    .clickable { viewModel.downloadSoundPack(pack.id) }
+                                    .padding(horizontal = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Download, contentDescription = "Download ${pack.name}", tint = GoldBright, modifier = Modifier.size(15.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("${pack.sizeMb} MB", fontFamily = ShareTechMonoFontFamily, fontSize = 10.sp, color = GoldBright)
+                            }
+                        }
+                    } else {
+                        if (isPrimary) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = "Selected", tint = GoldBright, modifier = Modifier.padding(end = 4.dp))
+                        }
+                        IconButton(onClick = { viewModel.selectPrimaryTone(tone, preview = true) }) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = "Audition ${tone.name}", tint = LedCyanOn)
+                        }
+                        IconButton(onClick = { viewModel.selectSecondaryTone(tone) }) {
+                            Icon(Icons.Default.Layers, contentDescription = "Assign ${tone.name} to Dual/Split layer", tint = if (isSecondary) LedCyanOn else SilkScreenDim)
+                        }
                     }
                     IconButton(onClick = { viewModel.toggleFavorite(tone.id) }) {
                         Icon(

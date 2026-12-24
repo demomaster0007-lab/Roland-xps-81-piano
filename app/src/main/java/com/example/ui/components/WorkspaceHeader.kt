@@ -19,6 +19,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.FiberManualRecord
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
@@ -37,6 +40,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.AudioStorageManager
+import com.example.ui.theme.GoldAccent
+import com.example.ui.theme.GoldBright
+import com.example.ui.theme.GoldDeep
 import com.example.ui.theme.LedAmberOn
 import com.example.ui.theme.LedRedOn
 import com.example.ui.theme.LocalSynthChassis
@@ -51,6 +57,10 @@ fun WorkspaceHeader(
     subtitle: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    currentToneName: String? = null,
+    currentCategoryLabel: String? = null,
+    isToneDropdownOpen: Boolean = false,
+    onToneSelectorClick: (() -> Unit)? = null,
     isRecording: Boolean = false,
     isRecordingPaused: Boolean = false,
     recordingElapsedMs: Long = 0L,
@@ -99,6 +109,53 @@ fun WorkspaceHeader(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (onToneSelectorClick != null && currentToneName != null) {
+                Row(
+                    modifier = Modifier
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (isToneDropdownOpen) GoldAccent.copy(alpha = 0.24f) else GoldDeep)
+                        .border(1.dp, if (isToneDropdownOpen) GoldBright else GoldAccent, RoundedCornerShape(14.dp))
+                        .clickable(onClick = onToneSelectorClick)
+                        .padding(horizontal = 10.dp)
+                        .testTag("toolbar_instrument_selector"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.MusicNote,
+                        contentDescription = "Select instrument sound",
+                        tint = GoldBright,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Column {
+                        Text(
+                            text = currentToneName,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = GoldBright,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (!currentCategoryLabel.isNullOrEmpty()) {
+                            Text(
+                                text = currentCategoryLabel.uppercase(),
+                                fontFamily = ShareTechMonoFontFamily,
+                                fontSize = 9.sp,
+                                color = SilkScreenWhite.copy(alpha = 0.78f),
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        imageVector = if (isToneDropdownOpen) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = if (isToneDropdownOpen) "Close sound list" else "Open sound list",
+                        tint = GoldBright,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
             actions()
             if (isRecording && onPauseResumeRecord != null) {
                 Row(

@@ -5,13 +5,34 @@ enum class ToneCategory(val label: String, val shortLabel: String) {
     E_PIANO("Electric Piano", "E.PNO"),
     INDIAN_LIVE("Indian Live", "I.LIVE"),
     INDIAN("Indian Classical", "IND"),
-    ORGAN("Organ & Accordion", "ORG"),
-    STRINGS("Strings", "STR"),
-    BRASS_WIND("Brass & Wind", "BRASS"),
-    SYNTH("Synth & Lead", "SYN"),
-    GUITAR_PLUCK("Guitar & Pluck", "GTR"),
-    CHOIR_FX("Choir & FX", "CHOIR"),
-    OTHER("Drums & World", "OTH")
+    ORGAN("Organ & Harmonium", "ORG"),
+    STRINGS("Strings & Orch", "STR"),
+    BRASS_WIND("Wind & Brass", "BRASS"),
+    SYNTH("Synthesizer", "SYN"),
+    PADS("Pads & Atmosphere", "PAD"),
+    GUITAR_PLUCK("Guitar & Bass", "GTR"),
+    CHOIR_FX("Choir & Vocal", "CHOIR"),
+    MALLETS("Mallets & Bells", "MAL"),
+    KEYBOARD_FX("Electronic & Keys", "KEYS"),
+    DRUMS("Drums & Percussion", "DRM"),
+    OTHER("World & Studio", "OTH")
+}
+
+enum class LibrarySection(val label: String, val shortLabel: String) {
+    ALL("All Instruments", "All"),
+    FAVORITES("Favourite Sounds", "★ Favourites"),
+    RECENT("Recently Played", "Recent"),
+    DOWNLOADED("Downloaded Sounds", "Downloaded"),
+    CUSTOM("Custom Sounds", "Custom"),
+    PIANO("Piano", "Piano"),
+    KEYBOARD("Keyboard & Electronic", "Keyboard"),
+    ORGAN("Organ & Harmonium", "Organ"),
+    STRINGS("Strings", "Strings"),
+    SYNTHESIZER("Synthesizer & Pads", "Synth"),
+    GUITAR("Guitar & Bass", "Guitar"),
+    INDIAN("Indian Instruments", "Indian"),
+    ORCHESTRA("Orchestra & Wind", "Orchestra"),
+    DRUMS("Drums & Percussion", "Drums")
 }
 
 enum class SynthArchitecture {
@@ -37,7 +58,15 @@ enum class SynthArchitecture {
     ACCORDION,
     BELL_CHIME,
     ORCH_HIT,
-    CLAVINET
+    CLAVINET,
+    MALLET_WOOD,
+    MALLET_METAL,
+    BASS_ACOUSTIC,
+    BASS_SLAP,
+    SAXOPHONE,
+    WOODWIND_REED,
+    FRENCH_HORN,
+    MELODIC_PERC
 }
 
 // Section 22: Advanced Synth Engines
@@ -226,8 +255,36 @@ data class SynthTone(
     val vibratoRate: Float = 5.2f,
     val vibratoDepth: Float = 0.0f,
     val noiseAmt: Float = 0.05f,
-    val isFavoriteDefault: Boolean = false
+    val isFavoriteDefault: Boolean = false,
+    val subCategory: String = "",
+    val inspirationTag: String = "",
+    val packId: String? = null,
+    val harmonicVariant: Int = 0
 )
+
+fun SynthTone.matchesLibrarySection(
+    section: LibrarySection,
+    favoriteIds: Set<String>,
+    recentIds: Set<String>,
+    installedPacks: Set<String>,
+    customToneIds: Set<String>
+): Boolean = when (section) {
+    LibrarySection.ALL -> true
+    LibrarySection.FAVORITES -> id in favoriteIds
+    LibrarySection.RECENT -> id in recentIds
+    LibrarySection.DOWNLOADED -> packId != null && packId in installedPacks
+    LibrarySection.CUSTOM -> id in customToneIds
+    LibrarySection.PIANO -> category == ToneCategory.PIANO || category == ToneCategory.E_PIANO
+    LibrarySection.KEYBOARD -> category == ToneCategory.E_PIANO || category == ToneCategory.KEYBOARD_FX || category == ToneCategory.MALLETS
+    LibrarySection.ORGAN -> category == ToneCategory.ORGAN || id.contains("harmonium")
+    LibrarySection.STRINGS -> category == ToneCategory.STRINGS
+    LibrarySection.SYNTHESIZER -> category == ToneCategory.SYNTH || category == ToneCategory.PADS || category == ToneCategory.KEYBOARD_FX
+    LibrarySection.GUITAR -> category == ToneCategory.GUITAR_PLUCK || id in setOf("oth_aguitar", "oth_eguitar", "oth_nguitar", "oth_bass")
+    LibrarySection.INDIAN -> category == ToneCategory.INDIAN || category == ToneCategory.INDIAN_LIVE
+    LibrarySection.ORCHESTRA -> category == ToneCategory.BRASS_WIND || category == ToneCategory.CHOIR_FX || category == ToneCategory.STRINGS ||
+        id in setOf("oth_flute", "oth_sax", "oth_trumpet", "oth_trombone", "oth_clarinet", "oth_brass", "oth_choir")
+    LibrarySection.DRUMS -> category == ToneCategory.DRUMS || arch == SynthArchitecture.DRUM_KIT || arch == SynthArchitecture.TABLA_PERC || arch == SynthArchitecture.MELODIC_PERC || id in setOf("oth_drums", "oth_perc")
+}
 
 data class EffectsConfig(
     val cutoff: Float = 0.88f,
@@ -260,7 +317,9 @@ data class EffectsConfig(
     val eqMid: Float = 0.5f,
     val eqHigh: Float = 0.55f,
     val stereoWidth: Float = 0.72f,
+    val monoOutput: Boolean = false,
     val pitchShiftSemis: Int = 0,
+    val fineTuneCents: Int = 0,
     val vibratoDepth: Float = 0.0f,
     val tremoloDepth: Float = 0.0f,
     val masterVolume: Float = 0.82f,
@@ -382,170 +441,284 @@ object SynthCatalog {
             id: String, name: String, cat: ToneCategory, arch: SynthArchitecture,
             b: Float = 0.7f, d: Float = 0.08f, fm: Float = 0.35f, fr: Float = 2f,
             a: Float = 0.01f, dc: Float = 0.45f, s: Float = 0.55f, r: Float = 0.38f,
-            vr: Float = 5.2f, vd: Float = 0f, n: Float = 0.05f, fav: Boolean = false
+            vr: Float = 5.2f, vd: Float = 0f, n: Float = 0.05f, fav: Boolean = false,
+            sub: String = "", insp: String = "", packId: String? = null, variant: Int = 0
         ) {
-            add(SynthTone(id, idx++, name, cat, arch, b, d, fm, fr, a, dc, s, r, vr, vd, n, fav))
+            add(
+                SynthTone(
+                    id = id, number = idx++, name = name, category = cat, arch = arch,
+                    brightness = b, detune = d, fmIndex = fm, fmRatio = fr,
+                    attack = a, decay = dc, sustain = s, release = r,
+                    vibratoRate = vr, vibratoDepth = vd, noiseAmt = n,
+                    isFavoriteDefault = fav, subCategory = sub, inspirationTag = insp,
+                    packId = packId, harmonicVariant = variant
+                )
+            )
         }
 
-        // PIANO (12)
-        p("pno_grand", "Grand Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.68f, 0.05f, 0.28f, 2f, 0.004f, 1.35f, 0.20f, 0.42f, 4.5f, 0f, 0.14f, fav = true)
-        p("pno_concert", "Concert Grand", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.74f, 0.07f, 0.30f, 2f, 0.005f, 1.75f, 0.24f, 0.58f, 4.5f, 0f, 0.16f, fav = true)
-        p("pno_studio", "Studio Grand", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.64f, 0.04f, 0.22f, 2f, 0.004f, 1.25f, 0.18f, 0.35f, 4.5f, 0f, 0.11f)
-        p("pno_digital", "Digital Piano", ToneCategory.PIANO, SynthArchitecture.FM_EPIANO, 0.80f, 0.06f, 0.44f, 3.0f, 0.003f, 1.35f, 0.24f, 0.44f, 4.8f, 0.02f, 0.06f)
-        p("pno_warm", "Warm Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.44f, 0.05f, 0.18f, 2f, 0.010f, 1.55f, 0.22f, 0.54f, 4.5f, 0f, 0.07f)
-        p("pno_bright", "Bright Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.90f, 0.06f, 0.42f, 3f, 0.003f, 1.15f, 0.22f, 0.34f, 4.5f, 0f, 0.18f)
-        p("pno_soft", "Soft Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.38f, 0.03f, 0.14f, 2f, 0.014f, 1.50f, 0.16f, 0.52f, 4.5f, 0f, 0.08f)
-        p("pno_egrand", "Electric Grand", ToneCategory.PIANO, SynthArchitecture.FM_EPIANO, 0.72f, 0.09f, 0.50f, 2f, 0.004f, 1.10f, 0.26f, 0.42f, 4.8f, 0.04f, 0.10f)
-        p("pno_upright", "Upright Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.58f, 0.12f, 0.25f, 2f, 0.005f, 0.98f, 0.14f, 0.30f, 4.5f, 0f, 0.16f)
-        p("pno_honky", "Honky Tonk", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.78f, 0.42f, 0.35f, 2f, 0.003f, 1.05f, 0.18f, 0.28f, 4.5f, 0f, 0.18f)
-        p("pno_vintage", "Vintage Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.50f, 0.18f, 0.30f, 2f, 0.007f, 1.15f, 0.16f, 0.38f, 4.5f, 0.03f, 0.15f)
-        p("pno_harpsichord", "Harpsichord", ToneCategory.PIANO, SynthArchitecture.CLAVINET, 0.94f, 0.05f, 0.64f, 4f, 0.001f, 0.95f, 0.10f, 0.22f, 4.0f, 0f, 0.18f)
+        // === A. ACOUSTIC & GRAND PIANO (Existing + Complete Family A) ===
+        p("pno_grand", "Grand Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.68f, 0.05f, 0.28f, 2f, 0.004f, 1.35f, 0.20f, 0.42f, 4.5f, 0f, 0.14f, fav = true, sub = "Acoustic Grand", insp = "Stage Studio")
+        p("pno_concert", "Concert Grand Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.74f, 0.07f, 0.30f, 2f, 0.005f, 1.75f, 0.24f, 0.58f, 4.5f, 0f, 0.16f, fav = true, sub = "Concert Hall", insp = "CFX Style")
+        p("pno_studio", "Studio Grand", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.64f, 0.04f, 0.22f, 2f, 0.004f, 1.25f, 0.18f, 0.35f, 4.5f, 0f, 0.11f, sub = "Studio", insp = "Close Mic")
+        p("pno_digital", "Digital Piano", ToneCategory.PIANO, SynthArchitecture.FM_EPIANO, 0.80f, 0.06f, 0.44f, 3.0f, 0.003f, 1.35f, 0.24f, 0.44f, 4.8f, 0.02f, 0.06f, sub = "Digital", insp = "90s Workstation")
+        p("pno_warm", "Warm Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.44f, 0.05f, 0.18f, 2f, 0.010f, 1.55f, 0.22f, 0.54f, 4.5f, 0f, 0.07f, sub = "Warm Grand", variant = 2)
+        p("pno_bright", "Bright Grand", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.90f, 0.06f, 0.42f, 3f, 0.003f, 1.15f, 0.22f, 0.34f, 4.5f, 0f, 0.18f, sub = "Bright", variant = 1)
+        p("pno_soft", "Soft Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.38f, 0.03f, 0.14f, 2f, 0.014f, 1.50f, 0.16f, 0.52f, 4.5f, 0f, 0.08f, sub = "Soft Felt", variant = 2)
+        p("pno_egrand", "Electric Grand", ToneCategory.PIANO, SynthArchitecture.FM_EPIANO, 0.72f, 0.09f, 0.50f, 2f, 0.004f, 1.10f, 0.26f, 0.42f, 4.8f, 0.04f, 0.10f, sub = "CP Stage")
+        p("pno_upright", "Upright Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.58f, 0.12f, 0.25f, 2f, 0.005f, 0.98f, 0.14f, 0.30f, 4.5f, 0f, 0.16f, sub = "Upright", variant = 3)
+        p("pno_honky", "Honky-Tonk Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.78f, 0.42f, 0.35f, 2f, 0.003f, 1.05f, 0.18f, 0.28f, 4.5f, 0f, 0.18f, sub = "Detuned Upright", variant = 3)
+        p("pno_vintage", "Vintage Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.50f, 0.18f, 0.30f, 2f, 0.007f, 1.15f, 0.16f, 0.38f, 4.5f, 0.03f, 0.15f, sub = "Vintage", variant = 3)
+        p("pno_harpsichord", "Harpsichord", ToneCategory.PIANO, SynthArchitecture.CLAVINET, 0.94f, 0.05f, 0.64f, 4f, 0.001f, 0.95f, 0.10f, 0.22f, 4.0f, 0f, 0.18f, sub = "Baroque")
+        p("pno_pop", "Pop Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.88f, 0.06f, 0.36f, 2f, 0.002f, 1.18f, 0.22f, 0.32f, 4.5f, 0f, 0.16f, sub = "Pop Stage", variant = 1)
+        p("pno_jazz", "Jazz Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.54f, 0.05f, 0.22f, 2f, 0.006f, 1.32f, 0.18f, 0.40f, 4.5f, 0f, 0.10f, sub = "Jazz Club", variant = 2)
+        p("pno_classical", "Classical Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.66f, 0.05f, 0.26f, 2f, 0.005f, 1.70f, 0.24f, 0.56f, 4.5f, 0f, 0.12f, sub = "Recital Hall", insp = "SuperNATURAL Style")
+        p("pno_cfx_pro", "CFX Master Concert", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.78f, 0.06f, 0.34f, 2f, 0.004f, 1.95f, 0.26f, 0.66f, 4.5f, 0f, 0.15f, sub = "Concert", insp = "CFX Concert Style", packId = "pk_concert_pro", variant = 0)
+        p("pno_felt_pro", "Felt Intimate Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.32f, 0.04f, 0.12f, 2f, 0.018f, 1.40f, 0.18f, 0.58f, 4.2f, 0f, 0.06f, sub = "Felt", insp = "Cinematic Felt", packId = "pk_concert_pro", variant = 2)
+        p("pno_montage_gr", "Montage Acoustic Grand", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.80f, 0.07f, 0.36f, 2f, 0.004f, 1.65f, 0.25f, 0.52f, 4.5f, 0f, 0.15f, sub = "Workstation Grand", insp = "Motif/Montage Style", packId = "pk_concert_pro", variant = 1)
+        p("xps_pno_cine", "Cinematic Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.70f, 0.09f, 0.28f, 2f, 0.006f, 1.85f, 0.32f, 0.72f, 4.5f, 0f, 0.12f, sub = "Score", insp = "Fantom Style")
+        p("xps_pno_90s", "90s Stage Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.86f, 0.08f, 0.40f, 2f, 0.003f, 1.25f, 0.20f, 0.36f, 4.5f, 0f, 0.15f, sub = "M1/Stage", insp = "M1 Classic Style", variant = 1)
+        p("xps_pno_str", "Piano + Strings", ToneCategory.PIANO, SynthArchitecture.ENSEMBLE_STRINGS, 0.72f, 0.20f, 0.36f, 1f, 0.025f, 1.35f, 0.72f, 0.82f, 4.8f, 0.08f, 0.08f, fav = true, sub = "Dual Layer", insp = "XPS Stage")
+        p("xps_pno_choir", "Piano + Choir", ToneCategory.PIANO, SynthArchitecture.CHOIR_FORMANT, 0.68f, 0.22f, 0.32f, 1f, 0.045f, 1.40f, 0.76f, 0.90f, 4.6f, 0.10f, 0.06f, sub = "Layer")
+        p("xps_pno_pad", "Piano + Pads", ToneCategory.PIANO, SynthArchitecture.PAD_ATMOSPHERE, 0.60f, 0.26f, 0.26f, 1f, 0.038f, 1.50f, 0.78f, 1.10f, 4.2f, 0.12f, 0.05f, sub = "Worship Layer")
 
-        // ELECTRIC PIANO (6)
-        p("ep_rhodes", "Rhodes Stage", ToneCategory.E_PIANO, SynthArchitecture.FM_EPIANO, 0.56f, 0.06f, 0.42f, 3.0f, 0.006f, 1.35f, 0.30f, 0.45f, 4.2f, 0.08f, 0.06f, fav = true)
-        p("ep_fender", "Classic Tine EP", ToneCategory.E_PIANO, SynthArchitecture.FM_EPIANO, 0.64f, 0.08f, 0.48f, 3.5f, 0.005f, 1.25f, 0.28f, 0.48f, 4.5f, 0.10f, 0.05f)
-        p("ep_wurli", "Wurlitzer 200", ToneCategory.E_PIANO, SynthArchitecture.FM_EPIANO, 0.72f, 0.05f, 0.62f, 2.0f, 0.004f, 0.90f, 0.25f, 0.32f, 5.8f, 0.14f, 0.09f)
-        p("ep_dx", "DX Crystal EP", ToneCategory.E_PIANO, SynthArchitecture.FM_EPIANO, 0.85f, 0.10f, 0.72f, 14.0f, 0.003f, 1.45f, 0.36f, 0.62f, 5.0f, 0.06f, 0.04f, fav = true)
-        p("ep_fm", "FM Ballad EP", ToneCategory.E_PIANO, SynthArchitecture.FM_EPIANO, 0.70f, 0.07f, 0.58f, 7.0f, 0.005f, 1.60f, 0.34f, 0.70f, 4.6f, 0.08f, 0.03f)
-        p("ep_vintage", "Vintage Suit EP", ToneCategory.E_PIANO, SynthArchitecture.FM_EPIANO, 0.48f, 0.09f, 0.36f, 3.0f, 0.008f, 1.10f, 0.24f, 0.40f, 3.8f, 0.18f, 0.07f)
+        // === B. ELECTRIC PIANO (Existing + Complete Family B) ===
+        p("ep_rhodes", "Fender Rhodes Style", ToneCategory.E_PIANO, SynthArchitecture.FM_EPIANO, 0.56f, 0.06f, 0.42f, 3.0f, 0.006f, 1.35f, 0.30f, 0.45f, 4.2f, 0.08f, 0.06f, fav = true, sub = "Tine EP", insp = "Nord Stage Style")
+        p("ep_suitcase", "Suitcase Electric Piano", ToneCategory.E_PIANO, SynthArchitecture.FM_EPIANO, 0.58f, 0.08f, 0.44f, 3.0f, 0.005f, 1.40f, 0.32f, 0.48f, 4.0f, 0.22f, 0.05f, sub = "Suitcase Trem")
+        p("ep_fender", "Classic Tine EP", ToneCategory.E_PIANO, SynthArchitecture.FM_EPIANO, 0.64f, 0.08f, 0.48f, 3.5f, 0.005f, 1.25f, 0.28f, 0.48f, 4.5f, 0.10f, 0.05f, sub = "Mk1 Tine")
+        p("ep_wurli", "Wurlitzer Style", ToneCategory.E_PIANO, SynthArchitecture.FM_EPIANO, 0.72f, 0.05f, 0.62f, 2.0f, 0.004f, 0.90f, 0.25f, 0.32f, 5.8f, 0.14f, 0.09f, sub = "Reed EP")
+        p("ep_dx", "DX Electric Piano", ToneCategory.E_PIANO, SynthArchitecture.FM_EPIANO, 0.85f, 0.10f, 0.72f, 14.0f, 0.003f, 1.45f, 0.36f, 0.62f, 5.0f, 0.06f, 0.04f, fav = true, sub = "DX FM", insp = "DX7 FM Style")
+        p("ep_fm", "FM Piano", ToneCategory.E_PIANO, SynthArchitecture.FM_EPIANO, 0.70f, 0.07f, 0.58f, 7.0f, 0.005f, 1.60f, 0.34f, 0.70f, 4.6f, 0.08f, 0.03f, sub = "FM Ballad", insp = "DX7 FM Style")
+        p("ep_stage", "Stage Piano", ToneCategory.E_PIANO, SynthArchitecture.FM_EPIANO, 0.78f, 0.09f, 0.52f, 3.5f, 0.004f, 1.30f, 0.30f, 0.44f, 4.8f, 0.08f, 0.07f, sub = "Stage EP", insp = "Nord Stage Style")
+        p("ep_1", "Electric Piano 1", ToneCategory.E_PIANO, SynthArchitecture.FM_EPIANO, 0.62f, 0.06f, 0.46f, 3.0f, 0.005f, 1.28f, 0.28f, 0.42f, 4.4f, 0.06f, 0.05f, sub = "GM EP1", insp = "GM Bank")
+        p("ep_2", "Electric Piano 2", ToneCategory.E_PIANO, SynthArchitecture.FM_EPIANO, 0.82f, 0.11f, 0.68f, 12.0f, 0.003f, 1.42f, 0.34f, 0.56f, 5.0f, 0.08f, 0.04f, sub = "GM EP2", insp = "GM Bank")
+        p("ep_vintage", "Vintage Electric Piano", ToneCategory.E_PIANO, SynthArchitecture.FM_EPIANO, 0.48f, 0.09f, 0.36f, 3.0f, 0.008f, 1.10f, 0.24f, 0.40f, 3.8f, 0.18f, 0.07f, sub = "Vintage EP")
+        p("xps_clav", "Funk Clavinet", ToneCategory.E_PIANO, SynthArchitecture.CLAVINET, 0.90f, 0.04f, 0.56f, 3f, 0.002f, 0.48f, 0.18f, 0.14f, 4.0f, 0f, 0.12f, sub = "Clavinet")
+        p("ep_nord_mk2", "Stage Tine MkII", ToneCategory.E_PIANO, SynthArchitecture.FM_EPIANO, 0.70f, 0.08f, 0.55f, 4.0f, 0.004f, 1.38f, 0.32f, 0.50f, 4.4f, 0.14f, 0.06f, sub = "Nord Style", insp = "Nord Stage Style", packId = "pk_stage_ep")
+        p("ep_dx7_bell", "80s FM Crystal Bell EP", ToneCategory.E_PIANO, SynthArchitecture.FM_EPIANO, 0.90f, 0.12f, 0.80f, 14.0f, 0.002f, 1.55f, 0.38f, 0.68f, 5.2f, 0.06f, 0.04f, sub = "FM Tine", insp = "DX7 FM Style", packId = "pk_stage_ep")
+        p("ep_wurli_amp", "Driven Reed EP", ToneCategory.E_PIANO, SynthArchitecture.FM_EPIANO, 0.76f, 0.06f, 0.68f, 2.0f, 0.004f, 0.96f, 0.28f, 0.34f, 5.6f, 0.18f, 0.10f, sub = "Amped EP", insp = "Nord Stage Style", packId = "pk_stage_ep")
 
-        // ORGAN (7)
-        p("org_church", "Church Organ", ToneCategory.ORGAN, SynthArchitecture.DRAWBAR_ORGAN, 0.68f, 0.14f, 0.65f, 2f, 0.045f, 0.25f, 0.95f, 0.65f, 5.0f, 0.05f, 0.04f)
-        p("org_pipe", "Cathedral Pipe", ToneCategory.ORGAN, SynthArchitecture.DRAWBAR_ORGAN, 0.78f, 0.18f, 0.78f, 2f, 0.055f, 0.25f, 0.95f, 0.85f, 4.8f, 0.06f, 0.05f)
-        p("org_jazz", "Jazz Organ", ToneCategory.ORGAN, SynthArchitecture.DRAWBAR_ORGAN, 0.60f, 0.12f, 0.42f, 3f, 0.006f, 0.15f, 0.90f, 0.14f, 6.2f, 0.16f, 0.06f)
-        p("org_hammond", "Rotary B-Organ", ToneCategory.ORGAN, SynthArchitecture.DRAWBAR_ORGAN, 0.72f, 0.20f, 0.56f, 2f, 0.008f, 0.18f, 0.92f, 0.18f, 6.8f, 0.22f, 0.07f, fav = true)
-        p("org_rock", "Rock Drive Org", ToneCategory.ORGAN, SynthArchitecture.DRAWBAR_ORGAN, 0.86f, 0.16f, 0.88f, 2f, 0.005f, 0.14f, 0.95f, 0.16f, 7.2f, 0.24f, 0.08f)
-        p("org_gospel", "Gospel Drawbar", ToneCategory.ORGAN, SynthArchitecture.DRAWBAR_ORGAN, 0.76f, 0.18f, 0.68f, 2f, 0.008f, 0.18f, 0.94f, 0.22f, 6.5f, 0.20f, 0.06f)
-        p("org_drawbar", "Full Drawbar", ToneCategory.ORGAN, SynthArchitecture.DRAWBAR_ORGAN, 0.80f, 0.14f, 0.72f, 2f, 0.006f, 0.16f, 0.93f, 0.18f, 5.8f, 0.14f, 0.05f)
+        // === C. ORGAN & HARMONIUM (Complete Family C) ===
+        p("org_church", "Church Organ", ToneCategory.ORGAN, SynthArchitecture.DRAWBAR_ORGAN, 0.68f, 0.14f, 0.65f, 2f, 0.045f, 0.25f, 0.95f, 0.65f, 5.0f, 0.05f, 0.04f, sub = "Cathedral")
+        p("org_pipe", "Pipe Organ", ToneCategory.ORGAN, SynthArchitecture.DRAWBAR_ORGAN, 0.78f, 0.18f, 0.78f, 2f, 0.055f, 0.25f, 0.95f, 0.85f, 4.8f, 0.06f, 0.05f, sub = "Great Pipe")
+        p("org_rock", "Rock Organ", ToneCategory.ORGAN, SynthArchitecture.DRAWBAR_ORGAN, 0.86f, 0.16f, 0.88f, 2f, 0.005f, 0.14f, 0.95f, 0.16f, 7.2f, 0.24f, 0.08f, sub = "Overdrive")
+        p("org_jazz", "Jazz Organ", ToneCategory.ORGAN, SynthArchitecture.DRAWBAR_ORGAN, 0.60f, 0.12f, 0.42f, 3f, 0.006f, 0.15f, 0.90f, 0.14f, 6.2f, 0.16f, 0.06f, sub = "Bebop")
+        p("org_hammond", "Hammond Style Organ", ToneCategory.ORGAN, SynthArchitecture.DRAWBAR_ORGAN, 0.72f, 0.20f, 0.56f, 2f, 0.008f, 0.18f, 0.92f, 0.18f, 6.8f, 0.22f, 0.07f, fav = true, sub = "Rotary B3")
+        p("org_drawbar", "Drawbar Organ", ToneCategory.ORGAN, SynthArchitecture.DRAWBAR_ORGAN, 0.80f, 0.14f, 0.72f, 2f, 0.006f, 0.16f, 0.93f, 0.18f, 5.8f, 0.14f, 0.05f, sub = "Full 9-Bar")
+        p("org_perc", "Percussive Organ", ToneCategory.ORGAN, SynthArchitecture.DRAWBAR_ORGAN, 0.82f, 0.10f, 0.60f, 3f, 0.002f, 0.12f, 0.88f, 0.15f, 6.0f, 0.12f, 0.14f, sub = "Click 3rd")
+        p("org_gospel", "Gospel Drawbar", ToneCategory.ORGAN, SynthArchitecture.DRAWBAR_ORGAN, 0.76f, 0.18f, 0.68f, 2f, 0.008f, 0.18f, 0.94f, 0.22f, 6.5f, 0.20f, 0.06f, sub = "Gospel")
+        p("org_80s", "80s Synth Organ", ToneCategory.ORGAN, SynthArchitecture.DRAWBAR_ORGAN, 0.82f, 0.16f, 0.68f, 2f, 0.006f, 0.16f, 0.92f, 0.20f, 6.0f, 0.16f, 0.05f, sub = "M1 Organ", insp = "M1 Classic Style")
+        p("org_trad_harmonium", "Traditional Harmonium", ToneCategory.ORGAN, SynthArchitecture.HARMONIUM, 0.68f, 0.16f, 0.56f, 1f, 0.030f, 0.20f, 0.93f, 0.28f, 5.0f, 0.08f, 0.07f, sub = "Bellows Reed")
+        p("org_reed", "Reed Organ", ToneCategory.ORGAN, SynthArchitecture.HARMONIUM, 0.66f, 0.14f, 0.54f, 1f, 0.028f, 0.20f, 0.92f, 0.26f, 5.0f, 0.08f, 0.06f, sub = "Harmonium")
+        p("org_accordion", "Live Accordion", ToneCategory.ORGAN, SynthArchitecture.ACCORDION, 0.78f, 0.26f, 0.62f, 1f, 0.018f, 0.16f, 0.94f, 0.22f, 5.4f, 0.12f, 0.08f, fav = true, sub = "Musette")
+        p("org_mouth", "Mouth Organ", ToneCategory.ORGAN, SynthArchitecture.ACCORDION, 0.80f, 0.18f, 0.58f, 1f, 0.014f, 0.18f, 0.90f, 0.20f, 5.8f, 0.18f, 0.10f, sub = "Harmonica")
+        p("org_bluesharp", "Blues Harp", ToneCategory.ORGAN, SynthArchitecture.ACCORDION, 0.84f, 0.14f, 0.66f, 1f, 0.012f, 0.16f, 0.88f, 0.18f, 6.4f, 0.24f, 0.14f, sub = "Harmonica")
 
-        // STRINGS (8)
-        p("str_violin", "Solo Violin", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.72f, 0.06f, 0.35f, 1f, 0.09f, 0.28f, 0.86f, 0.38f, 5.8f, 0.22f, 0.08f)
-        p("str_viola", "Warm Viola", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.56f, 0.06f, 0.28f, 1f, 0.10f, 0.30f, 0.84f, 0.42f, 5.2f, 0.18f, 0.07f)
-        p("str_cello", "Expressive Cello", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.48f, 0.07f, 0.30f, 1f, 0.12f, 0.35f, 0.86f, 0.50f, 4.8f, 0.20f, 0.06f)
-        p("str_contra", "Contrabass", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.36f, 0.05f, 0.25f, 1f, 0.14f, 0.40f, 0.82f, 0.55f, 4.2f, 0.12f, 0.06f)
-        p("str_ensemble", "String Ensemble", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.68f, 0.24f, 0.40f, 1f, 0.24f, 0.35f, 0.90f, 0.75f, 5.2f, 0.14f, 0.04f, fav = true)
-        p("str_cinema", "Cinematic Str", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.74f, 0.30f, 0.48f, 1f, 0.34f, 0.45f, 0.92f, 0.95f, 4.8f, 0.16f, 0.05f)
-        p("str_solo", "Chamber Strings", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.62f, 0.14f, 0.32f, 1f, 0.15f, 0.30f, 0.85f, 0.58f, 5.4f, 0.16f, 0.05f)
-        p("str_pizz", "Pizzicato Str", ToneCategory.STRINGS, SynthArchitecture.GUITAR_PLUCK, 0.72f, 0.08f, 0.25f, 2f, 0.003f, 0.32f, 0.04f, 0.18f, 4.5f, 0f, 0.10f)
+        // === D. STRINGS & ORCHESTRA (Complete Family D) ===
+        p("str_violin", "Violin", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.72f, 0.06f, 0.35f, 1f, 0.09f, 0.28f, 0.86f, 0.38f, 5.8f, 0.22f, 0.08f, sub = "Solo Violin")
+        p("str_solo_violin", "Solo Violin", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.76f, 0.05f, 0.38f, 1f, 0.07f, 0.25f, 0.88f, 0.35f, 6.0f, 0.26f, 0.09f, sub = "Concert Solo", insp = "SuperNATURAL Style")
+        p("str_viola", "Viola", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.56f, 0.06f, 0.28f, 1f, 0.10f, 0.30f, 0.84f, 0.42f, 5.2f, 0.18f, 0.07f, sub = "Solo Viola")
+        p("str_cello", "Cello", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.48f, 0.07f, 0.30f, 1f, 0.12f, 0.35f, 0.86f, 0.50f, 4.8f, 0.20f, 0.06f, sub = "Solo Cello")
+        p("str_contra", "Double Bass", ToneCategory.STRINGS, SynthArchitecture.BASS_ACOUSTIC, 0.36f, 0.05f, 0.25f, 1f, 0.11f, 0.40f, 0.82f, 0.55f, 4.2f, 0.12f, 0.06f, sub = "Orchestra Bass")
+        p("str_ensemble", "String Ensemble", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.68f, 0.24f, 0.40f, 1f, 0.24f, 0.35f, 0.90f, 0.75f, 5.2f, 0.14f, 0.04f, fav = true, sub = "Ensemble")
+        p("str_warm", "Warm Strings", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.52f, 0.26f, 0.32f, 1f, 0.32f, 0.40f, 0.90f, 0.88f, 4.8f, 0.12f, 0.04f, sub = "Warm Section")
+        p("str_slow", "Slow Strings", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.58f, 0.28f, 0.36f, 1f, 0.58f, 0.48f, 0.92f, 1.32f, 4.6f, 0.14f, 0.04f, sub = "Slow Swell")
+        p("str_orchestral", "Orchestral Strings", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.74f, 0.32f, 0.48f, 1f, 0.22f, 0.38f, 0.92f, 0.85f, 5.0f, 0.16f, 0.05f, sub = "Full Orch", insp = "Motif/Montage Style")
+        p("str_pizz", "Pizzicato Strings", ToneCategory.STRINGS, SynthArchitecture.GUITAR_PLUCK, 0.72f, 0.08f, 0.25f, 2f, 0.003f, 0.32f, 0.04f, 0.18f, 4.5f, 0f, 0.10f, sub = "Plucked")
+        p("str_tremolo", "Tremolo Strings", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.78f, 0.24f, 0.44f, 1f, 0.12f, 0.30f, 0.90f, 0.62f, 11.5f, 0.34f, 0.06f, sub = "Tremolo", packId = "pk_cinema_orch", variant = 1)
+        p("str_symphonic", "Symphonic Orchestra", ToneCategory.STRINGS, SynthArchitecture.ORCH_HIT, 0.82f, 0.34f, 0.56f, 1f, 0.16f, 0.44f, 0.92f, 0.98f, 4.8f, 0.14f, 0.06f, sub = "Symphony", insp = "Kronos Style", packId = "pk_cinema_orch")
+        p("str_cinema", "Cinematic Strings", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.74f, 0.30f, 0.48f, 1f, 0.34f, 0.45f, 0.92f, 0.95f, 4.8f, 0.16f, 0.05f, sub = "Film Score")
+        p("str_solo", "Chamber Strings", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.62f, 0.14f, 0.32f, 1f, 0.15f, 0.30f, 0.85f, 0.58f, 5.4f, 0.16f, 0.05f, sub = "Chamber")
+        p("str_grand", "Grand Strings", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.72f, 0.28f, 0.44f, 1f, 0.22f, 0.35f, 0.92f, 0.82f, 5.2f, 0.14f, 0.05f, sub = "Grand Orch")
+        p("str_heavy", "Heavy Strings", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.82f, 0.34f, 0.58f, 1f, 0.14f, 0.32f, 0.94f, 0.72f, 5.0f, 0.16f, 0.06f, sub = "Stage Cut")
+        p("str_90s", "90s Strings", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.76f, 0.30f, 0.48f, 1f, 0.18f, 0.34f, 0.90f, 0.76f, 5.6f, 0.18f, 0.05f, sub = "Classic XPS", insp = "XPS/Fantom Style")
+        p("str_group", "Group Violins", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.78f, 0.26f, 0.46f, 1f, 0.12f, 0.28f, 0.88f, 0.54f, 5.8f, 0.20f, 0.07f, sub = "Section")
+        p("str_choir", "Strings + Choir", ToneCategory.STRINGS, SynthArchitecture.CHOIR_FORMANT, 0.68f, 0.32f, 0.36f, 1f, 0.28f, 0.42f, 0.92f, 0.98f, 4.8f, 0.14f, 0.05f, sub = "Layer")
+        p("str_flute", "Strings + Flute", ToneCategory.STRINGS, SynthArchitecture.BREATH_FLUTE, 0.62f, 0.22f, 0.30f, 1f, 0.14f, 0.30f, 0.88f, 0.64f, 5.0f, 0.18f, 0.14f, sub = "Layer")
 
-        // SYNTHESIZER (11)
-        p("syn_analog", "Analog Synth", ToneCategory.SYNTH, SynthArchitecture.ANALOG_SYNTH, 0.76f, 0.16f, 0.48f, 1f, 0.015f, 0.38f, 0.68f, 0.35f, 5.5f, 0.06f, 0.03f)
-        p("syn_digital", "Digital Synth", ToneCategory.SYNTH, SynthArchitecture.ANALOG_SYNTH, 0.86f, 0.14f, 0.62f, 2f, 0.008f, 0.45f, 0.62f, 0.42f, 5.8f, 0.05f, 0.04f)
-        p("syn_warm", "Warm Poly Synth", ToneCategory.SYNTH, SynthArchitecture.ANALOG_SYNTH, 0.46f, 0.18f, 0.26f, 1f, 0.045f, 0.50f, 0.74f, 0.58f, 4.8f, 0.08f, 0.02f)
-        p("syn_lead", "Stage Lead", ToneCategory.SYNTH, SynthArchitecture.SUPER_SAW, 0.90f, 0.20f, 0.68f, 1f, 0.010f, 0.28f, 0.82f, 0.28f, 6.2f, 0.14f, 0.03f, fav = true)
-        p("syn_bass", "Punch Synth Bass", ToneCategory.SYNTH, SynthArchitecture.ANALOG_SYNTH, 0.58f, 0.10f, 0.72f, 1f, 0.004f, 0.26f, 0.48f, 0.16f, 4.0f, 0f, 0.04f)
-        p("syn_pad", "Dream Synth Pad", ToneCategory.SYNTH, SynthArchitecture.PAD_ATMOSPHERE, 0.44f, 0.32f, 0.25f, 1f, 0.52f, 0.70f, 0.88f, 1.25f, 3.8f, 0.18f, 0.04f)
-        p("syn_ambient", "Ambient Shimmer", ToneCategory.SYNTH, SynthArchitecture.PAD_ATMOSPHERE, 0.62f, 0.42f, 0.40f, 2f, 0.75f, 0.80f, 0.92f, 1.65f, 3.2f, 0.22f, 0.05f)
-        p("syn_vintage", "Vintage BrassSyn", ToneCategory.SYNTH, SynthArchitecture.ANALOG_SYNTH, 0.66f, 0.22f, 0.52f, 1f, 0.040f, 0.42f, 0.76f, 0.48f, 4.6f, 0.10f, 0.03f)
-        p("syn_edm", "EDM Anthem", ToneCategory.SYNTH, SynthArchitecture.SUPER_SAW, 0.94f, 0.36f, 0.76f, 1f, 0.008f, 0.32f, 0.80f, 0.38f, 5.4f, 0.08f, 0.04f)
-        p("syn_supersaw", "Hyper SuperSaw", ToneCategory.SYNTH, SynthArchitecture.SUPER_SAW, 0.96f, 0.48f, 0.82f, 1f, 0.012f, 0.30f, 0.86f, 0.44f, 5.0f, 0.06f, 0.04f, fav = true)
-        p("syn_arp", "Arpeggio Pulse", ToneCategory.SYNTH, SynthArchitecture.ANALOG_SYNTH, 0.82f, 0.12f, 0.54f, 2f, 0.004f, 0.22f, 0.25f, 0.22f, 6.0f, 0.04f, 0.03f)
+        // === E. SYNTHESIZER (Complete Family E) ===
+        p("syn_lead", "Synth Lead", ToneCategory.SYNTH, SynthArchitecture.SUPER_SAW, 0.90f, 0.20f, 0.68f, 1f, 0.010f, 0.28f, 0.82f, 0.28f, 6.2f, 0.14f, 0.03f, fav = true, sub = "Lead", insp = "Triton Style")
+        p("syn_bass", "Synth Bass", ToneCategory.SYNTH, SynthArchitecture.ANALOG_SYNTH, 0.58f, 0.10f, 0.72f, 1f, 0.004f, 0.26f, 0.48f, 0.16f, 4.0f, 0f, 0.04f, sub = "Bass")
+        p("syn_analog", "Analog Synth", ToneCategory.SYNTH, SynthArchitecture.ANALOG_SYNTH, 0.76f, 0.16f, 0.48f, 1f, 0.015f, 0.38f, 0.68f, 0.35f, 5.5f, 0.06f, 0.03f, sub = "Analog", insp = "JUNO Style")
+        p("syn_digital", "Digital Synth", ToneCategory.SYNTH, SynthArchitecture.ANALOG_SYNTH, 0.86f, 0.14f, 0.62f, 2f, 0.008f, 0.45f, 0.62f, 0.42f, 5.8f, 0.05f, 0.04f, sub = "Digital", insp = "Fantom Style")
+        p("syn_supersaw", "Super Saw", ToneCategory.SYNTH, SynthArchitecture.SUPER_SAW, 0.96f, 0.48f, 0.82f, 1f, 0.012f, 0.30f, 0.86f, 0.44f, 5.0f, 0.06f, 0.04f, fav = true, sub = "7-Saw Unison", insp = "JUNO/JP Style")
+        p("syn_square_lead", "Square Lead", ToneCategory.SYNTH, SynthArchitecture.ANALOG_SYNTH, 0.82f, 0.10f, 0.52f, 2f, 0.006f, 0.25f, 0.80f, 0.22f, 5.6f, 0.10f, 0.02f, sub = "Square", variant = 1)
+        p("syn_sine_lead", "Sine Lead", ToneCategory.SYNTH, SynthArchitecture.FM_EPIANO, 0.42f, 0.03f, 0.12f, 1f, 0.018f, 0.28f, 0.86f, 0.30f, 5.4f, 0.14f, 0.01f, sub = "Pure Lead")
+        p("syn_vintage", "Vintage Synth", ToneCategory.SYNTH, SynthArchitecture.ANALOG_SYNTH, 0.66f, 0.22f, 0.52f, 1f, 0.040f, 0.42f, 0.76f, 0.48f, 4.6f, 0.10f, 0.03f, sub = "Brass Poly", insp = "JUNO Style")
+        p("syn_retro", "Retro Synth", ToneCategory.SYNTH, SynthArchitecture.ANALOG_SYNTH, 0.72f, 0.24f, 0.54f, 1f, 0.020f, 0.35f, 0.72f, 0.38f, 4.8f, 0.08f, 0.04f, sub = "80s Poly", insp = "M1 Classic Style", packId = "pk_synth_legends")
+        p("syn_fm", "FM Synth", ToneCategory.SYNTH, SynthArchitecture.FM_EPIANO, 0.84f, 0.12f, 0.84f, 5.0f, 0.006f, 0.55f, 0.56f, 0.42f, 5.0f, 0.06f, 0.03f, sub = "FM Metallic", insp = "DX7 FM Style")
+        p("syn_ambient", "Ambient Synth", ToneCategory.SYNTH, SynthArchitecture.PAD_ATMOSPHERE, 0.62f, 0.42f, 0.40f, 2f, 0.75f, 0.80f, 0.92f, 1.65f, 3.2f, 0.22f, 0.05f, sub = "Shimmer")
+        p("syn_soft_synth", "Soft Synth", ToneCategory.SYNTH, SynthArchitecture.PAD_ATMOSPHERE, 0.44f, 0.16f, 0.24f, 1f, 0.048f, 0.38f, 0.78f, 0.46f, 4.8f, 0.14f, 0.03f, sub = "Warm Synth")
+        p("syn_electro_lead", "Electronic Lead", ToneCategory.SYNTH, SynthArchitecture.SUPER_SAW, 0.94f, 0.28f, 0.74f, 1f, 0.006f, 0.24f, 0.84f, 0.28f, 6.0f, 0.12f, 0.03f, sub = "Club Lead", packId = "pk_synth_legends")
+        p("syn_warm", "Warm Poly Synth", ToneCategory.SYNTH, SynthArchitecture.ANALOG_SYNTH, 0.46f, 0.18f, 0.26f, 1f, 0.045f, 0.50f, 0.74f, 0.58f, 4.8f, 0.08f, 0.02f, sub = "Poly")
+        p("syn_edm", "EDM Anthem", ToneCategory.SYNTH, SynthArchitecture.SUPER_SAW, 0.94f, 0.36f, 0.76f, 1f, 0.008f, 0.32f, 0.80f, 0.38f, 5.4f, 0.08f, 0.04f, sub = "Festival")
+        p("syn_arp", "Arpeggio Pulse", ToneCategory.SYNTH, SynthArchitecture.ANALOG_SYNTH, 0.82f, 0.12f, 0.54f, 2f, 0.004f, 0.22f, 0.25f, 0.22f, 6.0f, 0.04f, 0.03f, sub = "Pulse")
+        p("syn_live", "Live Synth", ToneCategory.SYNTH, SynthArchitecture.SUPER_SAW, 0.90f, 0.24f, 0.68f, 1f, 0.008f, 0.28f, 0.84f, 0.28f, 5.8f, 0.10f, 0.03f, sub = "Stage Lead")
+        p("syn_smooth", "Smooth Lead", ToneCategory.SYNTH, SynthArchitecture.ANALOG_SYNTH, 0.58f, 0.14f, 0.38f, 1f, 0.022f, 0.32f, 0.82f, 0.34f, 5.2f, 0.16f, 0.02f, sub = "Solo Lead")
+        p("syn_fast", "Fast Lead", ToneCategory.SYNTH, SynthArchitecture.SUPER_SAW, 0.94f, 0.18f, 0.72f, 1f, 0.003f, 0.20f, 0.78f, 0.18f, 6.4f, 0.08f, 0.03f, sub = "Quick Lead")
+        p("syn_soft", "Soft Lead", ToneCategory.SYNTH, SynthArchitecture.PAD_ATMOSPHERE, 0.44f, 0.16f, 0.24f, 1f, 0.048f, 0.38f, 0.78f, 0.46f, 4.8f, 0.14f, 0.03f, sub = "Lead")
+        p("syn_flanger", "Flanger Lead", ToneCategory.SYNTH, SynthArchitecture.SUPER_SAW, 0.88f, 0.32f, 0.66f, 1f, 0.012f, 0.28f, 0.84f, 0.34f, 5.6f, 0.20f, 0.04f, sub = "Mod Lead")
+        p("syn_fantasy", "Fantasia Pad", ToneCategory.SYNTH, SynthArchitecture.BELL_CHIME, 0.84f, 0.28f, 0.56f, 3f, 0.012f, 1.45f, 0.58f, 1.15f, 4.4f, 0.14f, 0.05f, fav = true, sub = "D-50/Fantasy")
 
-        // INDIAN INSTRUMENTS (9)
-        p("ind_harmonium", "Indian Harmonium", ToneCategory.INDIAN, SynthArchitecture.HARMONIUM, 0.70f, 0.16f, 0.58f, 1f, 0.032f, 0.18f, 0.92f, 0.26f, 5.2f, 0.09f, 0.07f, fav = true)
-        p("ind_sitar", "Concert Sitar", ToneCategory.INDIAN, SynthArchitecture.PLUCKED_SITAR, 0.92f, 0.20f, 0.84f, 1f, 0.004f, 1.35f, 0.12f, 0.55f, 4.6f, 0.14f, 0.14f, fav = true)
-        p("ind_santoor", "Kashmir Santoor", ToneCategory.INDIAN, SynthArchitecture.SANTOOR, 0.88f, 0.24f, 0.62f, 3f, 0.002f, 1.15f, 0.08f, 0.58f, 4.0f, 0.04f, 0.12f)
-        p("ind_bansuri", "Bansuri Flute", ToneCategory.INDIAN, SynthArchitecture.BREATH_FLUTE, 0.52f, 0.04f, 0.22f, 1f, 0.075f, 0.25f, 0.86f, 0.34f, 4.8f, 0.24f, 0.26f, fav = true)
-        p("ind_shehnai", "Royal Shehnai", ToneCategory.INDIAN, SynthArchitecture.REED_SHEHNAI, 0.84f, 0.09f, 0.76f, 1f, 0.055f, 0.22f, 0.88f, 0.28f, 5.6f, 0.26f, 0.10f)
-        p("ind_tabla", "Tabla Set", ToneCategory.INDIAN, SynthArchitecture.TABLA_PERC, 0.76f, 0.06f, 0.68f, 1f, 0.002f, 0.58f, 0.02f, 0.24f, 4.0f, 0f, 0.22f)
-        p("ind_dhol", "Punjabi Dhol", ToneCategory.INDIAN, SynthArchitecture.TABLA_PERC, 0.64f, 0.08f, 0.82f, 1f, 0.002f, 0.45f, 0.01f, 0.20f, 4.0f, 0f, 0.30f)
-        p("ind_tanpura", "Tanpura Drone", ToneCategory.INDIAN, SynthArchitecture.TANPURA_DRONE, 0.78f, 0.28f, 0.64f, 1f, 0.18f, 1.80f, 0.78f, 1.45f, 2.2f, 0.12f, 0.08f)
-        p("ind_strings", "Bollywood Strings", ToneCategory.INDIAN, SynthArchitecture.ENSEMBLE_STRINGS, 0.80f, 0.28f, 0.50f, 1f, 0.16f, 0.35f, 0.90f, 0.70f, 6.2f, 0.26f, 0.05f)
+        // === F. PADS & ATMOSPHERE (Complete Family F) ===
+        p("pad_warm", "Warm Pad", ToneCategory.PADS, SynthArchitecture.PAD_ATMOSPHERE, 0.46f, 0.28f, 0.26f, 1f, 0.42f, 0.65f, 0.88f, 1.10f, 4.0f, 0.14f, 0.03f, sub = "Warm")
+        p("syn_pad", "Dream Pad", ToneCategory.PADS, SynthArchitecture.PAD_ATMOSPHERE, 0.44f, 0.32f, 0.25f, 1f, 0.52f, 0.70f, 0.88f, 1.25f, 3.8f, 0.18f, 0.04f, sub = "Dream")
+        p("pad_analog", "Analog Pad", ToneCategory.PADS, SynthArchitecture.PAD_ATMOSPHERE, 0.58f, 0.30f, 0.34f, 1f, 0.38f, 0.60f, 0.86f, 1.05f, 4.2f, 0.12f, 0.03f, sub = "Juno Wash", insp = "JUNO Style")
+        p("pad_choir", "Choir Pad", ToneCategory.PADS, SynthArchitecture.CHOIR_FORMANT, 0.56f, 0.34f, 0.28f, 1f, 0.46f, 0.62f, 0.90f, 1.20f, 4.0f, 0.16f, 0.06f, sub = "Vocal Wash")
+        p("pad_atmo", "Atmospheric Pad", ToneCategory.PADS, SynthArchitecture.PAD_ATMOSPHERE, 0.64f, 0.40f, 0.42f, 2f, 0.64f, 0.85f, 0.90f, 1.50f, 3.4f, 0.20f, 0.06f, sub = "Evolving")
+        p("pad_ambient", "Ambient Pad", ToneCategory.PADS, SynthArchitecture.PAD_ATMOSPHERE, 0.54f, 0.36f, 0.32f, 2f, 0.70f, 0.80f, 0.92f, 1.60f, 3.0f, 0.18f, 0.05f, sub = "Deep Space")
+        p("pad_dark", "Dark Pad", ToneCategory.PADS, SynthArchitecture.PAD_ATMOSPHERE, 0.30f, 0.26f, 0.22f, 1f, 0.55f, 0.75f, 0.86f, 1.35f, 3.5f, 0.10f, 0.04f, sub = "Sub Dark", packId = "pk_synth_legends")
+        p("pad_space", "Space Pad", ToneCategory.PADS, SynthArchitecture.BELL_CHIME, 0.70f, 0.42f, 0.48f, 2.5f, 0.68f, 0.90f, 0.90f, 1.75f, 2.8f, 0.24f, 0.06f, sub = "Cosmic", packId = "pk_synth_legends")
+        p("pad_cinema", "Cinematic Pad", ToneCategory.PADS, SynthArchitecture.PAD_ATMOSPHERE, 0.68f, 0.38f, 0.44f, 1.5f, 0.50f, 0.75f, 0.92f, 1.45f, 3.6f, 0.16f, 0.05f, sub = "Score Pad", packId = "pk_cinema_orch")
+        p("pad_ethereal", "Ethereal Pad", ToneCategory.PADS, SynthArchitecture.CHOIR_FORMANT, 0.72f, 0.44f, 0.38f, 2f, 0.72f, 0.88f, 0.94f, 1.80f, 3.2f, 0.22f, 0.05f, sub = "Airy", packId = "pk_cinema_orch")
+        p("pad_vintage", "Vintage Pad", ToneCategory.PADS, SynthArchitecture.PAD_ATMOSPHERE, 0.50f, 0.34f, 0.30f, 1f, 0.44f, 0.68f, 0.85f, 1.15f, 4.4f, 0.14f, 0.04f, sub = "80s Analog", insp = "JUNO Style")
 
-        // OTHER INSTRUMENTS (14)
-        p("oth_aguitar", "Acoustic Guitar", ToneCategory.OTHER, SynthArchitecture.GUITAR_PLUCK, 0.74f, 0.06f, 0.34f, 2f, 0.003f, 0.95f, 0.06f, 0.30f, 4.5f, 0.03f, 0.12f)
-        p("oth_eguitar", "Electric Guitar", ToneCategory.OTHER, SynthArchitecture.GUITAR_PLUCK, 0.86f, 0.10f, 0.68f, 2f, 0.004f, 1.15f, 0.35f, 0.34f, 5.4f, 0.10f, 0.09f)
-        p("oth_nguitar", "Nylon Guitar", ToneCategory.OTHER, SynthArchitecture.GUITAR_PLUCK, 0.52f, 0.04f, 0.22f, 2f, 0.004f, 0.88f, 0.05f, 0.28f, 4.4f, 0.04f, 0.10f)
-        p("oth_bass", "Finger Bass Gtr", ToneCategory.OTHER, SynthArchitecture.ANALOG_SYNTH, 0.42f, 0.04f, 0.36f, 1f, 0.005f, 0.55f, 0.32f, 0.22f, 4.0f, 0f, 0.07f)
-        p("oth_flute", "Concert Flute", ToneCategory.OTHER, SynthArchitecture.BREATH_FLUTE, 0.60f, 0.05f, 0.20f, 1f, 0.065f, 0.22f, 0.88f, 0.28f, 5.2f, 0.18f, 0.22f)
-        p("oth_sax", "Tenor Sax", ToneCategory.OTHER, SynthArchitecture.REED_SHEHNAI, 0.72f, 0.07f, 0.54f, 1f, 0.042f, 0.26f, 0.84f, 0.24f, 5.5f, 0.20f, 0.14f)
-        p("oth_trumpet", "Stage Trumpet", ToneCategory.OTHER, SynthArchitecture.BRASS_SECTION, 0.86f, 0.08f, 0.62f, 1f, 0.032f, 0.20f, 0.88f, 0.22f, 5.8f, 0.12f, 0.09f)
-        p("oth_trombone", "Warm Trombone", ToneCategory.OTHER, SynthArchitecture.BRASS_SECTION, 0.62f, 0.09f, 0.48f, 1f, 0.048f, 0.24f, 0.86f, 0.26f, 5.0f, 0.08f, 0.08f)
-        p("oth_clarinet", "Wood Clarinet", ToneCategory.OTHER, SynthArchitecture.REED_SHEHNAI, 0.54f, 0.05f, 0.38f, 2f, 0.038f, 0.24f, 0.85f, 0.24f, 4.8f, 0.10f, 0.11f)
-        p("oth_choir", "Heavenly Choir", ToneCategory.OTHER, SynthArchitecture.CHOIR_FORMANT, 0.62f, 0.28f, 0.30f, 1f, 0.28f, 0.42f, 0.90f, 0.82f, 4.6f, 0.14f, 0.06f)
-        p("oth_vocalpad", "Vocal Pad", ToneCategory.OTHER, SynthArchitecture.CHOIR_FORMANT, 0.50f, 0.36f, 0.24f, 1f, 0.48f, 0.65f, 0.92f, 1.15f, 4.0f, 0.16f, 0.07f)
-        p("oth_brass", "Brass Ensemble", ToneCategory.OTHER, SynthArchitecture.BRASS_SECTION, 0.84f, 0.26f, 0.68f, 1f, 0.045f, 0.28f, 0.86f, 0.34f, 5.0f, 0.08f, 0.07f)
-        p("oth_perc", "World Percussion", ToneCategory.OTHER, SynthArchitecture.TABLA_PERC, 0.72f, 0.08f, 0.58f, 1f, 0.002f, 0.40f, 0.02f, 0.18f, 4.0f, 0f, 0.28f)
-        p("oth_drums", "Studio Drum Kit", ToneCategory.OTHER, SynthArchitecture.DRUM_KIT, 0.80f, 0.04f, 0.72f, 1f, 0.001f, 0.38f, 0.01f, 0.16f, 4.0f, 0f, 0.32f)
+        // === G. GUITAR & BASS (Complete Family G) ===
+        p("oth_aguitar", "Acoustic Guitar", ToneCategory.GUITAR_PLUCK, SynthArchitecture.GUITAR_PLUCK, 0.74f, 0.06f, 0.34f, 2f, 0.003f, 0.95f, 0.06f, 0.30f, 4.5f, 0.03f, 0.12f, sub = "Steel Acoustic", variant = 0)
+        p("oth_nguitar", "Nylon Guitar", ToneCategory.GUITAR_PLUCK, SynthArchitecture.GUITAR_PLUCK, 0.52f, 0.04f, 0.22f, 2f, 0.004f, 0.88f, 0.05f, 0.28f, 4.4f, 0.04f, 0.10f, sub = "Classical", variant = 1)
+        p("gtr_steel", "Steel Guitar", ToneCategory.GUITAR_PLUCK, SynthArchitecture.GUITAR_PLUCK, 0.84f, 0.08f, 0.42f, 2f, 0.002f, 1.05f, 0.08f, 0.32f, 4.5f, 0.04f, 0.14f, sub = "Bright Steel", variant = 0)
+        p("gtr_classical", "Classical Guitar", ToneCategory.GUITAR_PLUCK, SynthArchitecture.GUITAR_PLUCK, 0.48f, 0.04f, 0.20f, 2f, 0.004f, 0.92f, 0.05f, 0.30f, 4.2f, 0.04f, 0.09f, sub = "Nylon", variant = 1)
+        p("oth_eguitar", "Electric Clean Guitar", ToneCategory.GUITAR_PLUCK, SynthArchitecture.GUITAR_PLUCK, 0.82f, 0.09f, 0.52f, 2f, 0.003f, 1.15f, 0.28f, 0.34f, 5.2f, 0.08f, 0.08f, sub = "Clean Strat", variant = 2)
+        p("gtr_clean", "Clean Guitar", ToneCategory.GUITAR_PLUCK, SynthArchitecture.GUITAR_PLUCK, 0.72f, 0.06f, 0.36f, 2f, 0.003f, 1.15f, 0.22f, 0.34f, 4.6f, 0.06f, 0.08f, sub = "Studio Clean", variant = 2)
+        p("gtr_distort", "Electric Distortion Guitar", ToneCategory.GUITAR_PLUCK, SynthArchitecture.GUITAR_PLUCK, 0.94f, 0.16f, 0.88f, 2f, 0.003f, 1.35f, 0.68f, 0.38f, 5.4f, 0.14f, 0.12f, sub = "Heavy Lead", variant = 3)
+        p("gtr_overdrive", "Overdrive Guitar", ToneCategory.GUITAR_PLUCK, SynthArchitecture.GUITAR_PLUCK, 0.88f, 0.12f, 0.74f, 2f, 0.003f, 1.22f, 0.54f, 0.34f, 5.2f, 0.10f, 0.10f, sub = "Crunch", variant = 3)
+        p("gtr_rock", "Rock Guitar", ToneCategory.GUITAR_PLUCK, SynthArchitecture.GUITAR_PLUCK, 0.92f, 0.14f, 0.82f, 2f, 0.003f, 1.25f, 0.55f, 0.36f, 5.4f, 0.12f, 0.10f, sub = "Arena Rock", variant = 3)
+        p("gtr_jazz", "Jazz Guitar", ToneCategory.GUITAR_PLUCK, SynthArchitecture.GUITAR_PLUCK, 0.44f, 0.04f, 0.20f, 2f, 0.005f, 0.90f, 0.14f, 0.28f, 4.4f, 0.04f, 0.06f, sub = "Hollowbody", variant = 2)
+        p("gtr_muted", "Muted Guitar", ToneCategory.GUITAR_PLUCK, SynthArchitecture.GUITAR_PLUCK, 0.70f, 0.04f, 0.32f, 2f, 0.002f, 0.20f, 0.02f, 0.10f, 4.0f, 0f, 0.22f, sub = "Palm Mute", variant = 4)
+        p("gtr_12string", "12-String Guitar", ToneCategory.GUITAR_PLUCK, SynthArchitecture.GUITAR_PLUCK, 0.90f, 0.28f, 0.46f, 2f, 0.002f, 1.12f, 0.08f, 0.36f, 4.8f, 0.04f, 0.14f, sub = "Chorus 12-Str", variant = 0)
+        p("gtr_mandolin", "Mandolin", ToneCategory.GUITAR_PLUCK, SynthArchitecture.BANJO_PLUCK, 0.90f, 0.22f, 0.58f, 2f, 0.002f, 0.72f, 0.08f, 0.22f, 6.8f, 0.12f, 0.16f, sub = "Folk Pluck")
+        p("gtr_dulcimer", "Dulcimer", ToneCategory.GUITAR_PLUCK, SynthArchitecture.SANTOOR, 0.86f, 0.22f, 0.56f, 3f, 0.002f, 1.20f, 0.06f, 0.56f, 4.0f, 0.04f, 0.10f, sub = "Folk Hammer")
+        p("gtr_koto", "Koto Pluck", ToneCategory.GUITAR_PLUCK, SynthArchitecture.BANJO_PLUCK, 0.84f, 0.10f, 0.62f, 2f, 0.002f, 0.92f, 0.04f, 0.34f, 4.6f, 0.06f, 0.16f, sub = "World Pluck")
+        p("gtr_harp", "Concert Harp", ToneCategory.GUITAR_PLUCK, SynthArchitecture.GUITAR_PLUCK, 0.66f, 0.06f, 0.26f, 2f, 0.004f, 1.65f, 0.08f, 0.85f, 4.2f, 0.04f, 0.06f, sub = "Orchestral", variant = 1)
+        p("gtr_acoustic_bass", "Acoustic Bass", ToneCategory.GUITAR_PLUCK, SynthArchitecture.BASS_ACOUSTIC, 0.40f, 0.04f, 0.28f, 1f, 0.006f, 0.68f, 0.26f, 0.26f, 4.0f, 0f, 0.08f, sub = "Upright Bass")
+        p("gtr_elec_bass", "Electric Bass", ToneCategory.GUITAR_PLUCK, SynthArchitecture.BASS_SLAP, 0.54f, 0.04f, 0.40f, 1f, 0.004f, 0.62f, 0.34f, 0.22f, 4.0f, 0f, 0.07f, sub = "Pick/Finger")
+        p("gtr_slap_bass", "Slap Bass", ToneCategory.GUITAR_PLUCK, SynthArchitecture.BASS_SLAP, 0.88f, 0.06f, 0.72f, 2f, 0.002f, 0.44f, 0.24f, 0.18f, 4.2f, 0f, 0.16f, sub = "Funk Slap", variant = 1)
+        p("oth_bass", "Finger Bass", ToneCategory.GUITAR_PLUCK, SynthArchitecture.BASS_ACOUSTIC, 0.46f, 0.04f, 0.36f, 1f, 0.005f, 0.55f, 0.32f, 0.22f, 4.0f, 0f, 0.07f, sub = "Fingered Bass")
 
-        // === XPS-INSPIRED STAGE EXPANSION ===
-        // Piano & Keyboard Layers
-        p("xps_pno_cine", "Cinematic Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.70f, 0.09f, 0.28f, 2f, 0.006f, 1.85f, 0.32f, 0.72f, 4.5f, 0f, 0.12f)
-        p("xps_pno_90s", "90s Stage Piano", ToneCategory.PIANO, SynthArchitecture.ACOUSTIC_PIANO, 0.86f, 0.08f, 0.40f, 2f, 0.003f, 1.25f, 0.20f, 0.36f, 4.5f, 0f, 0.15f)
-        p("xps_clav", "Funk Clavinet", ToneCategory.E_PIANO, SynthArchitecture.CLAVINET, 0.90f, 0.04f, 0.56f, 3f, 0.002f, 0.48f, 0.18f, 0.14f, 4.0f, 0f, 0.12f)
-        p("xps_pno_str", "Piano + Strings", ToneCategory.PIANO, SynthArchitecture.ENSEMBLE_STRINGS, 0.72f, 0.20f, 0.36f, 1f, 0.025f, 1.35f, 0.72f, 0.82f, 4.8f, 0.08f, 0.08f, fav = true)
-        p("xps_pno_choir", "Piano + Choir", ToneCategory.PIANO, SynthArchitecture.CHOIR_FORMANT, 0.68f, 0.22f, 0.32f, 1f, 0.045f, 1.40f, 0.76f, 0.90f, 4.6f, 0.10f, 0.06f)
-        p("xps_pno_pad", "Piano + Pads", ToneCategory.PIANO, SynthArchitecture.PAD_ATMOSPHERE, 0.60f, 0.26f, 0.26f, 1f, 0.038f, 1.50f, 0.78f, 1.10f, 4.2f, 0.12f, 0.05f)
+        // === H. INDIAN CLASSICAL & LIVE INSTRUMENTS (Complete Family H) ===
+        p("ind_bansuri", "Bansuri", ToneCategory.INDIAN, SynthArchitecture.BREATH_FLUTE, 0.52f, 0.04f, 0.22f, 1f, 0.075f, 0.25f, 0.86f, 0.34f, 4.8f, 0.24f, 0.26f, fav = true, sub = "Bamboo Flute")
+        p("ind_indian_flute", "Indian Flute", ToneCategory.INDIAN, SynthArchitecture.BREATH_FLUTE, 0.58f, 0.05f, 0.24f, 1f, 0.068f, 0.24f, 0.88f, 0.32f, 5.2f, 0.26f, 0.24f, sub = "Bansuri Bright")
+        p("ind_sitar", "Sitar", ToneCategory.INDIAN, SynthArchitecture.PLUCKED_SITAR, 0.92f, 0.20f, 0.84f, 1f, 0.004f, 1.35f, 0.12f, 0.55f, 4.6f, 0.14f, 0.14f, fav = true, sub = "Concert Sitar")
+        p("ind_tanpura", "Tanpura", ToneCategory.INDIAN, SynthArchitecture.TANPURA_DRONE, 0.78f, 0.28f, 0.64f, 1f, 0.18f, 1.80f, 0.78f, 1.45f, 2.2f, 0.12f, 0.08f, sub = "Drone")
+        p("ind_santoor", "Santoor", ToneCategory.INDIAN, SynthArchitecture.SANTOOR, 0.88f, 0.24f, 0.62f, 3f, 0.002f, 1.15f, 0.08f, 0.58f, 4.0f, 0.04f, 0.12f, sub = "Kashmiri")
+        p("ind_sarod", "Sarod", ToneCategory.INDIAN, SynthArchitecture.PLUCKED_SITAR, 0.80f, 0.12f, 0.66f, 1f, 0.003f, 1.10f, 0.10f, 0.42f, 4.4f, 0.12f, 0.18f, sub = "Fretless Lute")
+        p("ind_shehnai", "Shehnai", ToneCategory.INDIAN, SynthArchitecture.REED_SHEHNAI, 0.84f, 0.09f, 0.76f, 1f, 0.055f, 0.22f, 0.88f, 0.28f, 5.6f, 0.26f, 0.10f, sub = "Royal Reed")
+        p("ind_veena", "Veena", ToneCategory.INDIAN, SynthArchitecture.PLUCKED_SITAR, 0.82f, 0.15f, 0.72f, 1f, 0.004f, 1.45f, 0.14f, 0.62f, 4.4f, 0.16f, 0.14f, sub = "Carnatic")
+        p("ind_sarangi", "Sarangi", ToneCategory.INDIAN, SynthArchitecture.ENSEMBLE_STRINGS, 0.70f, 0.09f, 0.42f, 1f, 0.068f, 0.25f, 0.88f, 0.34f, 6.0f, 0.28f, 0.12f, sub = "Bowed Classical")
+        p("ind_harmonium", "Harmonium", ToneCategory.INDIAN, SynthArchitecture.HARMONIUM, 0.70f, 0.16f, 0.58f, 1f, 0.032f, 0.18f, 0.92f, 0.26f, 5.2f, 0.09f, 0.07f, fav = true, sub = "Classical")
+        p("ind_tabla", "Tabla", ToneCategory.INDIAN, SynthArchitecture.TABLA_PERC, 0.76f, 0.06f, 0.68f, 1f, 0.002f, 0.58f, 0.02f, 0.24f, 4.0f, 0f, 0.22f, sub = "Bayan + Dayan")
+        p("ind_dholak", "Dholak", ToneCategory.INDIAN, SynthArchitecture.MELODIC_PERC, 0.68f, 0.06f, 0.74f, 1f, 0.002f, 0.46f, 0.02f, 0.20f, 4.0f, 0f, 0.26f, sub = "Folk Drum", variant = 1)
+        p("ind_dhol", "Punjabi Dhol", ToneCategory.INDIAN, SynthArchitecture.TABLA_PERC, 0.64f, 0.08f, 0.82f, 1f, 0.002f, 0.45f, 0.01f, 0.20f, 4.0f, 0f, 0.30f, sub = "Stage Dhol")
+        p("ind_mridangam", "Mridangam", ToneCategory.INDIAN, SynthArchitecture.MELODIC_PERC, 0.74f, 0.07f, 0.78f, 1f, 0.002f, 0.52f, 0.02f, 0.22f, 4.0f, 0f, 0.24f, sub = "Carnatic Drum", packId = "pk_indian_maestro", variant = 2)
+        p("ind_pakhawaj", "Pakhawaj", ToneCategory.INDIAN, SynthArchitecture.MELODIC_PERC, 0.62f, 0.08f, 0.84f, 1f, 0.002f, 0.62f, 0.02f, 0.26f, 4.0f, 0f, 0.26f, sub = "Dhrupad Barrel", packId = "pk_indian_maestro", variant = 3)
+        p("ind_perc", "Indian Percussion", ToneCategory.INDIAN, SynthArchitecture.DRUM_KIT, 0.78f, 0.06f, 0.72f, 1f, 0.001f, 0.42f, 0.02f, 0.20f, 4.0f, 0f, 0.28f, sub = "Multi Perc", variant = 1)
+        p("ind_strings", "Bollywood Strings", ToneCategory.INDIAN, SynthArchitecture.ENSEMBLE_STRINGS, 0.80f, 0.28f, 0.50f, 1f, 0.16f, 0.35f, 0.90f, 0.70f, 6.2f, 0.26f, 0.05f, sub = "Film Section")
+        // Indian Live Stage Collection (Existing IDs + Maestro Pack)
+        p("il_banjo", "Indian Banjo", ToneCategory.INDIAN_LIVE, SynthArchitecture.BANJO_PLUCK, 0.92f, 0.12f, 0.70f, 2f, 0.002f, 0.82f, 0.06f, 0.24f, 5.2f, 0.08f, 0.22f, fav = true, sub = "Bulbul Tarang")
+        p("il_benju", "Stage Benju", ToneCategory.INDIAN_LIVE, SynthArchitecture.BANJO_PLUCK, 0.96f, 0.16f, 0.78f, 2f, 0.002f, 0.94f, 0.08f, 0.28f, 5.8f, 0.12f, 0.24f, fav = true, sub = "Live Stage")
+        p("il_harmonium", "Live Harmonium", ToneCategory.INDIAN_LIVE, SynthArchitecture.HARMONIUM, 0.74f, 0.18f, 0.62f, 1f, 0.025f, 0.18f, 0.94f, 0.28f, 5.2f, 0.08f, 0.08f, fav = true, sub = "Kirtan/Live")
+        p("il_tutti", "Indian Tutti", ToneCategory.INDIAN_LIVE, SynthArchitecture.BRASS_SECTION, 0.88f, 0.26f, 0.72f, 1f, 0.015f, 0.35f, 0.86f, 0.32f, 5.4f, 0.10f, 0.10f, sub = "Film Punch")
+        p("il_lead", "Indian Lead", ToneCategory.INDIAN_LIVE, SynthArchitecture.REED_SHEHNAI, 0.90f, 0.12f, 0.74f, 1f, 0.018f, 0.22f, 0.88f, 0.24f, 6.2f, 0.22f, 0.08f, sub = "Stage Lead")
+        p("il_pluck", "Indian Pluck", ToneCategory.INDIAN_LIVE, SynthArchitecture.SANTOOR, 0.88f, 0.18f, 0.58f, 3f, 0.002f, 0.76f, 0.06f, 0.34f, 4.5f, 0.06f, 0.14f, sub = "Film Pluck")
+        p("il_vibes", "Indian Vibes", ToneCategory.INDIAN_LIVE, SynthArchitecture.MALLET_METAL, 0.82f, 0.10f, 0.48f, 3f, 0.004f, 1.35f, 0.12f, 0.68f, 5.0f, 0.16f, 0.04f, sub = "Vibra Stage")
+        p("il_sarangi", "Solo Sarangi", ToneCategory.INDIAN_LIVE, SynthArchitecture.ENSEMBLE_STRINGS, 0.72f, 0.10f, 0.44f, 1f, 0.065f, 0.25f, 0.88f, 0.34f, 6.0f, 0.28f, 0.12f, sub = "Solo Bowed")
+        p("il_sarod", "Classical Sarod", ToneCategory.INDIAN_LIVE, SynthArchitecture.PLUCKED_SITAR, 0.82f, 0.14f, 0.68f, 1f, 0.003f, 1.15f, 0.10f, 0.44f, 4.6f, 0.12f, 0.18f, sub = "Concert", packId = "pk_indian_maestro")
+        p("il_esraj", "Bengali Esraj", ToneCategory.INDIAN_LIVE, SynthArchitecture.ENSEMBLE_STRINGS, 0.64f, 0.12f, 0.38f, 1f, 0.095f, 0.30f, 0.86f, 0.48f, 5.4f, 0.24f, 0.10f, sub = "Rabindra Sangeet", packId = "pk_indian_maestro")
+        p("il_swarmandal", "Swarmandal", ToneCategory.INDIAN_LIVE, SynthArchitecture.SANTOOR, 0.90f, 0.26f, 0.60f, 3f, 0.002f, 1.65f, 0.12f, 0.95f, 4.2f, 0.06f, 0.10f, sub = "Classical Harp", packId = "pk_indian_maestro")
+        p("il_tumbi", "Punjabi Tumbi", ToneCategory.INDIAN_LIVE, SynthArchitecture.BANJO_PLUCK, 0.94f, 0.08f, 0.64f, 2f, 0.002f, 0.56f, 0.04f, 0.18f, 4.5f, 0.04f, 0.20f, sub = "Bhangra Pluck")
+        p("il_dotara", "Baul Dotara", ToneCategory.INDIAN_LIVE, SynthArchitecture.GUITAR_PLUCK, 0.84f, 0.12f, 0.52f, 2f, 0.003f, 0.88f, 0.06f, 0.28f, 4.4f, 0.06f, 0.16f, sub = "Folk String", packId = "pk_indian_maestro")
+        p("il_ektara", "Folk Ektara", ToneCategory.INDIAN_LIVE, SynthArchitecture.PLUCKED_SITAR, 0.78f, 0.06f, 0.56f, 1f, 0.004f, 1.05f, 0.12f, 0.42f, 3.8f, 0.10f, 0.14f, sub = "Baul Drone", packId = "pk_indian_maestro")
+        p("il_veena", "Saraswati Veena", ToneCategory.INDIAN_LIVE, SynthArchitecture.PLUCKED_SITAR, 0.84f, 0.16f, 0.74f, 1f, 0.004f, 1.48f, 0.14f, 0.64f, 4.4f, 0.16f, 0.14f, sub = "Concert", packId = "pk_indian_maestro")
 
-        // Indian Live Stage Tones
-        p("il_banjo", "Indian Banjo", ToneCategory.INDIAN_LIVE, SynthArchitecture.BANJO_PLUCK, 0.92f, 0.12f, 0.70f, 2f, 0.002f, 0.82f, 0.06f, 0.24f, 5.2f, 0.08f, 0.22f, fav = true)
-        p("il_benju", "Stage Benju", ToneCategory.INDIAN_LIVE, SynthArchitecture.BANJO_PLUCK, 0.96f, 0.16f, 0.78f, 2f, 0.002f, 0.94f, 0.08f, 0.28f, 5.8f, 0.12f, 0.24f, fav = true)
-        p("il_harmonium", "Live Harmonium", ToneCategory.INDIAN_LIVE, SynthArchitecture.HARMONIUM, 0.74f, 0.18f, 0.62f, 1f, 0.025f, 0.18f, 0.94f, 0.28f, 5.2f, 0.08f, 0.08f, fav = true)
-        p("il_tutti", "Indian Tutti", ToneCategory.INDIAN_LIVE, SynthArchitecture.BRASS_SECTION, 0.88f, 0.26f, 0.72f, 1f, 0.015f, 0.35f, 0.86f, 0.32f, 5.4f, 0.10f, 0.10f)
-        p("il_lead", "Indian Lead", ToneCategory.INDIAN_LIVE, SynthArchitecture.REED_SHEHNAI, 0.90f, 0.12f, 0.74f, 1f, 0.018f, 0.22f, 0.88f, 0.24f, 6.2f, 0.22f, 0.08f)
-        p("il_pluck", "Indian Pluck", ToneCategory.INDIAN_LIVE, SynthArchitecture.SANTOOR, 0.88f, 0.18f, 0.58f, 3f, 0.002f, 0.76f, 0.06f, 0.34f, 4.5f, 0.06f, 0.14f)
-        p("il_vibes", "Indian Vibes", ToneCategory.INDIAN_LIVE, SynthArchitecture.BELL_CHIME, 0.82f, 0.10f, 0.48f, 3f, 0.004f, 1.35f, 0.12f, 0.68f, 5.0f, 0.16f, 0.04f)
-        p("il_sarangi", "Solo Sarangi", ToneCategory.INDIAN_LIVE, SynthArchitecture.ENSEMBLE_STRINGS, 0.72f, 0.10f, 0.44f, 1f, 0.065f, 0.25f, 0.88f, 0.34f, 6.0f, 0.28f, 0.12f)
-        p("il_sarod", "Classical Sarod", ToneCategory.INDIAN_LIVE, SynthArchitecture.PLUCKED_SITAR, 0.82f, 0.14f, 0.68f, 1f, 0.003f, 1.15f, 0.10f, 0.44f, 4.6f, 0.12f, 0.18f)
-        p("il_esraj", "Bengali Esraj", ToneCategory.INDIAN_LIVE, SynthArchitecture.ENSEMBLE_STRINGS, 0.64f, 0.12f, 0.38f, 1f, 0.095f, 0.30f, 0.86f, 0.48f, 5.4f, 0.24f, 0.10f)
-        p("il_swarmandal", "Swarmandal", ToneCategory.INDIAN_LIVE, SynthArchitecture.SANTOOR, 0.90f, 0.26f, 0.60f, 3f, 0.002f, 1.65f, 0.12f, 0.95f, 4.2f, 0.06f, 0.10f)
-        p("il_tumbi", "Punjabi Tumbi", ToneCategory.INDIAN_LIVE, SynthArchitecture.BANJO_PLUCK, 0.94f, 0.08f, 0.64f, 2f, 0.002f, 0.56f, 0.04f, 0.18f, 4.5f, 0.04f, 0.20f)
-        p("il_dotara", "Baul Dotara", ToneCategory.INDIAN_LIVE, SynthArchitecture.GUITAR_PLUCK, 0.84f, 0.12f, 0.52f, 2f, 0.003f, 0.88f, 0.06f, 0.28f, 4.4f, 0.06f, 0.16f)
-        p("il_ektara", "Folk Ektara", ToneCategory.INDIAN_LIVE, SynthArchitecture.PLUCKED_SITAR, 0.78f, 0.06f, 0.56f, 1f, 0.004f, 1.05f, 0.12f, 0.42f, 3.8f, 0.10f, 0.14f)
-        p("il_veena", "Saraswati Veena", ToneCategory.INDIAN_LIVE, SynthArchitecture.PLUCKED_SITAR, 0.84f, 0.16f, 0.74f, 1f, 0.004f, 1.48f, 0.14f, 0.64f, 4.4f, 0.16f, 0.14f)
+        // === I. WIND & BRASS INSTRUMENTS (Complete Family I) ===
+        p("oth_flute", "Concert Flute", ToneCategory.BRASS_WIND, SynthArchitecture.BREATH_FLUTE, 0.60f, 0.05f, 0.20f, 1f, 0.065f, 0.22f, 0.88f, 0.28f, 5.2f, 0.18f, 0.22f, sub = "Woodwind")
+        p("bw_piccolo", "Piccolo", ToneCategory.BRASS_WIND, SynthArchitecture.BREATH_FLUTE, 0.78f, 0.04f, 0.24f, 1f, 0.038f, 0.18f, 0.86f, 0.20f, 5.8f, 0.18f, 0.18f, sub = "High Flute")
+        p("bw_recorder", "Recorder", ToneCategory.BRASS_WIND, SynthArchitecture.BREATH_FLUTE, 0.50f, 0.03f, 0.14f, 1f, 0.042f, 0.18f, 0.86f, 0.22f, 4.8f, 0.10f, 0.15f, sub = "Baroque Flute")
+        p("bw_oboe", "Oboe", ToneCategory.BRASS_WIND, SynthArchitecture.WOODWIND_REED, 0.70f, 0.04f, 0.52f, 2f, 0.042f, 0.24f, 0.86f, 0.24f, 5.4f, 0.16f, 0.10f, sub = "Double Reed")
+        p("oth_clarinet", "Clarinet", ToneCategory.BRASS_WIND, SynthArchitecture.WOODWIND_REED, 0.54f, 0.05f, 0.38f, 2f, 0.038f, 0.24f, 0.85f, 0.24f, 4.8f, 0.10f, 0.11f, sub = "Single Reed", variant = 1)
+        p("bw_bassoon", "Bassoon", ToneCategory.BRASS_WIND, SynthArchitecture.WOODWIND_REED, 0.44f, 0.04f, 0.46f, 2f, 0.050f, 0.26f, 0.84f, 0.28f, 4.4f, 0.10f, 0.10f, sub = "Low Reed", variant = 2)
+        p("oth_trumpet", "Trumpet", ToneCategory.BRASS_WIND, SynthArchitecture.BRASS_SECTION, 0.86f, 0.08f, 0.62f, 1f, 0.032f, 0.20f, 0.88f, 0.22f, 5.8f, 0.12f, 0.09f, sub = "Brass")
+        p("oth_trombone", "Trombone", ToneCategory.BRASS_WIND, SynthArchitecture.BRASS_SECTION, 0.62f, 0.09f, 0.48f, 1f, 0.048f, 0.24f, 0.86f, 0.26f, 5.0f, 0.08f, 0.08f, sub = "Slide Brass")
+        p("bw_french_horn", "French Horn", ToneCategory.BRASS_WIND, SynthArchitecture.FRENCH_HORN, 0.58f, 0.12f, 0.40f, 1f, 0.070f, 0.28f, 0.88f, 0.38f, 4.4f, 0.08f, 0.06f, sub = "Orchestra Brass", packId = "pk_cinema_orch")
+        p("bw_tuba", "Tuba", ToneCategory.BRASS_WIND, SynthArchitecture.FRENCH_HORN, 0.40f, 0.06f, 0.46f, 1f, 0.060f, 0.32f, 0.84f, 0.34f, 3.8f, 0.06f, 0.07f, sub = "Low Brass", variant = 1)
+        p("bw_saxophone", "Saxophone", ToneCategory.BRASS_WIND, SynthArchitecture.SAXOPHONE, 0.74f, 0.06f, 0.54f, 1f, 0.038f, 0.24f, 0.85f, 0.24f, 5.6f, 0.22f, 0.14f, sub = "Jazz Sax")
+        p("bw_altosax", "Alto Sax", ToneCategory.BRASS_WIND, SynthArchitecture.SAXOPHONE, 0.78f, 0.06f, 0.56f, 1f, 0.034f, 0.24f, 0.84f, 0.22f, 5.8f, 0.22f, 0.14f, sub = "Alto")
+        p("oth_sax", "Tenor Sax", ToneCategory.BRASS_WIND, SynthArchitecture.SAXOPHONE, 0.70f, 0.07f, 0.54f, 1f, 0.042f, 0.26f, 0.84f, 0.24f, 5.5f, 0.20f, 0.14f, sub = "Tenor", variant = 1)
+        p("bw_barisax", "Baritone Sax", ToneCategory.BRASS_WIND, SynthArchitecture.SAXOPHONE, 0.56f, 0.06f, 0.60f, 1f, 0.046f, 0.28f, 0.86f, 0.28f, 4.8f, 0.16f, 0.12f, sub = "Bari", variant = 2)
+        p("bw_livetpt", "Live Trumpet", ToneCategory.BRASS_WIND, SynthArchitecture.BRASS_SECTION, 0.88f, 0.08f, 0.64f, 1f, 0.022f, 0.20f, 0.88f, 0.22f, 5.8f, 0.14f, 0.09f, sub = "Stage")
+        p("bw_synthtpt", "Synth Trumpet", ToneCategory.BRASS_WIND, SynthArchitecture.ANALOG_SYNTH, 0.86f, 0.16f, 0.68f, 1f, 0.018f, 0.24f, 0.84f, 0.24f, 5.5f, 0.10f, 0.04f, sub = "Synth")
+        p("bw_heavybrs", "Heavy Brass", ToneCategory.BRASS_WIND, SynthArchitecture.BRASS_SECTION, 0.90f, 0.30f, 0.78f, 1f, 0.032f, 0.24f, 0.90f, 0.32f, 5.0f, 0.08f, 0.08f, sub = "Section")
+        p("bw_orchbrs", "Orchestra Brass", ToneCategory.BRASS_WIND, SynthArchitecture.BRASS_SECTION, 0.80f, 0.26f, 0.66f, 1f, 0.055f, 0.28f, 0.88f, 0.42f, 4.8f, 0.08f, 0.07f, sub = "Symphonic", packId = "pk_cinema_orch")
+        p("bw_bandbrs", "Band Brass", ToneCategory.BRASS_WIND, SynthArchitecture.BRASS_SECTION, 0.86f, 0.22f, 0.70f, 1f, 0.020f, 0.22f, 0.86f, 0.26f, 5.4f, 0.10f, 0.08f, sub = "Pop Brass")
+        p("oth_brass", "Brass Ensemble", ToneCategory.BRASS_WIND, SynthArchitecture.BRASS_SECTION, 0.84f, 0.26f, 0.68f, 1f, 0.045f, 0.28f, 0.86f, 0.34f, 5.0f, 0.08f, 0.07f, sub = "Ensemble")
+        p("bw_panflute", "Pan Flute", ToneCategory.BRASS_WIND, SynthArchitecture.BREATH_FLUTE, 0.56f, 0.06f, 0.22f, 1f, 0.068f, 0.26f, 0.84f, 0.36f, 5.0f, 0.16f, 0.30f, sub = "Andean Wind")
 
-        // Expanded Strings
-        p("str_grand", "Grand Strings", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.72f, 0.28f, 0.44f, 1f, 0.22f, 0.35f, 0.92f, 0.82f, 5.2f, 0.14f, 0.05f)
-        p("str_heavy", "Heavy Strings", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.82f, 0.34f, 0.58f, 1f, 0.14f, 0.32f, 0.94f, 0.72f, 5.0f, 0.16f, 0.06f)
-        p("str_90s", "90s Strings", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.76f, 0.30f, 0.48f, 1f, 0.18f, 0.34f, 0.90f, 0.76f, 5.6f, 0.18f, 0.05f)
-        p("str_group", "Group Violins", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.78f, 0.26f, 0.46f, 1f, 0.12f, 0.28f, 0.88f, 0.54f, 5.8f, 0.20f, 0.07f)
-        p("str_choir", "Strings + Choir", ToneCategory.STRINGS, SynthArchitecture.CHOIR_FORMANT, 0.68f, 0.32f, 0.36f, 1f, 0.28f, 0.42f, 0.92f, 0.98f, 4.8f, 0.14f, 0.05f)
-        p("str_flute", "Strings + Flute", ToneCategory.STRINGS, SynthArchitecture.BREATH_FLUTE, 0.62f, 0.22f, 0.30f, 1f, 0.14f, 0.30f, 0.88f, 0.64f, 5.0f, 0.18f, 0.14f)
-        p("str_slow", "Slow Strings", ToneCategory.STRINGS, SynthArchitecture.ENSEMBLE_STRINGS, 0.58f, 0.28f, 0.36f, 1f, 0.58f, 0.48f, 0.92f, 1.32f, 4.6f, 0.14f, 0.04f)
+        // === J. CHOIR & VOCAL SOUNDS (Complete Family J) ===
+        p("oth_choir", "Choir Aahs", ToneCategory.CHOIR_FX, SynthArchitecture.CHOIR_FORMANT, 0.64f, 0.28f, 0.30f, 1f, 0.28f, 0.42f, 0.90f, 0.82f, 4.6f, 0.14f, 0.06f, sub = "Choir Aahs")
+        p("cfx_choir_oohs", "Choir Oohs", ToneCategory.CHOIR_FX, SynthArchitecture.CHOIR_FORMANT, 0.46f, 0.26f, 0.24f, 1f, 0.30f, 0.44f, 0.90f, 0.88f, 4.4f, 0.14f, 0.05f, sub = "Soft Oohs", variant = 1)
+        p("cfx_classical_choir", "Classical Choir", ToneCategory.CHOIR_FX, SynthArchitecture.CHOIR_FORMANT, 0.60f, 0.32f, 0.32f, 1f, 0.34f, 0.45f, 0.92f, 1.05f, 4.6f, 0.16f, 0.06f, sub = "Cathedral", packId = "pk_cinema_orch")
+        p("cfx_gospel_choir", "Gospel Choir", ToneCategory.CHOIR_FX, SynthArchitecture.CHOIR_FORMANT, 0.76f, 0.30f, 0.40f, 1f, 0.18f, 0.36f, 0.92f, 0.78f, 5.2f, 0.18f, 0.07f, sub = "Soulful Choir")
+        p("oth_vocalpad", "Human Voice Pad", ToneCategory.CHOIR_FX, SynthArchitecture.CHOIR_FORMANT, 0.50f, 0.36f, 0.24f, 1f, 0.48f, 0.65f, 0.92f, 1.15f, 4.0f, 0.16f, 0.07f, sub = "Voice Pad")
+        p("cfx_vocal_synth", "Vocal Synth", ToneCategory.CHOIR_FX, SynthArchitecture.CHOIR_FORMANT, 0.72f, 0.24f, 0.46f, 2f, 0.14f, 0.38f, 0.88f, 0.68f, 5.0f, 0.12f, 0.05f, sub = "Formant Synth")
+        p("cfx_ethereal_voice", "Ethereal Voice", ToneCategory.CHOIR_FX, SynthArchitecture.CHOIR_FORMANT, 0.68f, 0.38f, 0.34f, 1.5f, 0.42f, 0.60f, 0.92f, 1.30f, 3.8f, 0.20f, 0.06f, sub = "Ambient Voice", packId = "pk_cinema_orch")
+        p("cfx_solo_vocal", "Solo Vocal Texture", ToneCategory.CHOIR_FX, SynthArchitecture.CHOIR_FORMANT, 0.62f, 0.10f, 0.28f, 1f, 0.16f, 0.34f, 0.86f, 0.58f, 5.6f, 0.22f, 0.08f, sub = "Solo Vocal", packId = "pk_cinema_orch")
+        p("cfx_female", "Female Choir", ToneCategory.CHOIR_FX, SynthArchitecture.CHOIR_FORMANT, 0.66f, 0.26f, 0.30f, 1f, 0.22f, 0.38f, 0.90f, 0.86f, 5.0f, 0.16f, 0.06f, sub = "Soprano/Alto")
+        p("cfx_film", "Film Choir", ToneCategory.CHOIR_FX, SynthArchitecture.CHOIR_FORMANT, 0.74f, 0.34f, 0.38f, 1f, 0.36f, 0.44f, 0.94f, 1.12f, 4.4f, 0.14f, 0.07f, sub = "Epic Choir", insp = "Kronos Style")
+        p("cfx_orchhit", "Orchestra Hit", ToneCategory.CHOIR_FX, SynthArchitecture.ORCH_HIT, 0.94f, 0.36f, 0.86f, 1f, 0.004f, 0.48f, 0.08f, 0.28f, 4.5f, 0f, 0.16f, sub = "Stab")
+        p("cfx_cinefx", "Cinematic FX", ToneCategory.CHOIR_FX, SynthArchitecture.PAD_ATMOSPHERE, 0.76f, 0.48f, 0.64f, 2.5f, 0.45f, 0.95f, 0.88f, 1.85f, 2.8f, 0.28f, 0.18f, sub = "Atmosphere")
 
-        // Brass & Wind
-        p("bw_livetpt", "Live Trumpet", ToneCategory.BRASS_WIND, SynthArchitecture.BRASS_SECTION, 0.88f, 0.08f, 0.64f, 1f, 0.022f, 0.20f, 0.88f, 0.22f, 5.8f, 0.14f, 0.09f)
-        p("bw_synthtpt", "Synth Trumpet", ToneCategory.BRASS_WIND, SynthArchitecture.ANALOG_SYNTH, 0.86f, 0.16f, 0.68f, 1f, 0.018f, 0.24f, 0.84f, 0.24f, 5.5f, 0.10f, 0.04f)
-        p("bw_heavybrs", "Heavy Brass", ToneCategory.BRASS_WIND, SynthArchitecture.BRASS_SECTION, 0.90f, 0.30f, 0.78f, 1f, 0.032f, 0.24f, 0.90f, 0.32f, 5.0f, 0.08f, 0.08f)
-        p("bw_orchbrs", "Orchestra Brass", ToneCategory.BRASS_WIND, SynthArchitecture.BRASS_SECTION, 0.80f, 0.26f, 0.66f, 1f, 0.055f, 0.28f, 0.88f, 0.42f, 4.8f, 0.08f, 0.07f)
-        p("bw_bandbrs", "Band Brass", ToneCategory.BRASS_WIND, SynthArchitecture.BRASS_SECTION, 0.86f, 0.22f, 0.70f, 1f, 0.020f, 0.22f, 0.86f, 0.26f, 5.4f, 0.10f, 0.08f)
-        p("bw_altosax", "Alto Saxophone", ToneCategory.BRASS_WIND, SynthArchitecture.REED_SHEHNAI, 0.76f, 0.06f, 0.56f, 1f, 0.036f, 0.24f, 0.84f, 0.22f, 5.8f, 0.22f, 0.14f)
-        p("bw_oboe", "Solo Oboe", ToneCategory.BRASS_WIND, SynthArchitecture.REED_SHEHNAI, 0.70f, 0.04f, 0.52f, 2f, 0.042f, 0.24f, 0.86f, 0.24f, 5.4f, 0.16f, 0.10f)
-        p("bw_piccolo", "Bright Piccolo", ToneCategory.BRASS_WIND, SynthArchitecture.BREATH_FLUTE, 0.78f, 0.04f, 0.24f, 1f, 0.038f, 0.18f, 0.86f, 0.20f, 5.8f, 0.18f, 0.18f)
-        p("bw_panflute", "Pan Flute", ToneCategory.BRASS_WIND, SynthArchitecture.BREATH_FLUTE, 0.56f, 0.06f, 0.22f, 1f, 0.068f, 0.26f, 0.84f, 0.36f, 5.0f, 0.16f, 0.30f)
+        // === K. MALLET & SPECIAL INSTRUMENTS (Complete Family K) ===
+        p("cfx_musicbox", "Music Box", ToneCategory.MALLETS, SynthArchitecture.MALLET_METAL, 0.88f, 0.06f, 0.50f, 3.0f, 0.002f, 1.15f, 0.04f, 0.68f, 4.0f, 0f, 0.04f, sub = "Clockwork")
+        p("mal_glockenspiel", "Glockenspiel", ToneCategory.MALLETS, SynthArchitecture.MALLET_METAL, 0.94f, 0.08f, 0.62f, 3.5f, 0.001f, 0.95f, 0.04f, 0.52f, 4.0f, 0f, 0.05f, sub = "Orchestra Bells")
+        p("mal_celesta", "Celesta", ToneCategory.MALLETS, SynthArchitecture.MALLET_METAL, 0.80f, 0.05f, 0.38f, 2.5f, 0.003f, 1.25f, 0.08f, 0.65f, 4.2f, 0f, 0.04f, sub = "Keys Bell")
+        p("mal_marimba", "Marimba", ToneCategory.MALLETS, SynthArchitecture.MALLET_WOOD, 0.54f, 0.04f, 0.26f, 4.0f, 0.002f, 0.58f, 0.02f, 0.26f, 4.0f, 0f, 0.08f, sub = "Wooden Bar")
+        p("mal_vibraphone", "Vibraphone", ToneCategory.MALLETS, SynthArchitecture.MALLET_METAL, 0.68f, 0.06f, 0.36f, 2.0f, 0.003f, 1.55f, 0.14f, 0.82f, 5.0f, 0.22f, 0.04f, sub = "Motor Vibes")
+        p("mal_xylophone", "Xylophone", ToneCategory.MALLETS, SynthArchitecture.MALLET_WOOD, 0.86f, 0.04f, 0.44f, 3.0f, 0.001f, 0.34f, 0.01f, 0.16f, 4.0f, 0f, 0.14f, sub = "Bright Wood", variant = 1)
+        p("mal_tubular_bells", "Tubular Bells", ToneCategory.MALLETS, SynthArchitecture.BELL_CHIME, 0.88f, 0.18f, 0.78f, 3.5f, 0.002f, 1.90f, 0.14f, 1.35f, 4.0f, 0.05f, 0.05f, sub = "Chimes")
+        p("mal_kalimba", "Kalimba", ToneCategory.MALLETS, SynthArchitecture.MALLET_WOOD, 0.72f, 0.04f, 0.30f, 2.0f, 0.002f, 0.82f, 0.04f, 0.34f, 4.0f, 0f, 0.12f, sub = "Thumb Piano", variant = 2)
+        p("mal_steel_drum", "Steel Drum", ToneCategory.MALLETS, SynthArchitecture.MALLET_METAL, 0.84f, 0.12f, 0.56f, 2.0f, 0.002f, 0.76f, 0.06f, 0.32f, 4.2f, 0.06f, 0.08f, sub = "Caribbean Pan", variant = 1)
+        p("mal_dulcimer", "Hammered Dulcimer", ToneCategory.MALLETS, SynthArchitecture.SANTOOR, 0.88f, 0.22f, 0.58f, 3.0f, 0.002f, 1.30f, 0.06f, 0.62f, 4.0f, 0.04f, 0.10f, sub = "Struck String")
+        p("cfx_bells", "Stage Bells", ToneCategory.MALLETS, SynthArchitecture.BELL_CHIME, 0.90f, 0.16f, 0.74f, 3.5f, 0.002f, 1.55f, 0.14f, 1.10f, 4.2f, 0.06f, 0.04f, sub = "Bell")
+        p("cfx_chimes", "Wind Chimes", ToneCategory.MALLETS, SynthArchitecture.BELL_CHIME, 0.95f, 0.30f, 0.68f, 4.2f, 0.002f, 1.85f, 0.06f, 1.40f, 4.0f, 0.04f, 0.08f, sub = "Chimes")
 
-        // Expanded Synth & Lead
-        p("syn_live", "Live Synth", ToneCategory.SYNTH, SynthArchitecture.SUPER_SAW, 0.90f, 0.24f, 0.68f, 1f, 0.008f, 0.28f, 0.84f, 0.28f, 5.8f, 0.10f, 0.03f)
-        p("syn_smooth", "Smooth Lead", ToneCategory.SYNTH, SynthArchitecture.ANALOG_SYNTH, 0.58f, 0.14f, 0.38f, 1f, 0.022f, 0.32f, 0.82f, 0.34f, 5.2f, 0.16f, 0.02f)
-        p("syn_fast", "Fast Lead", ToneCategory.SYNTH, SynthArchitecture.SUPER_SAW, 0.94f, 0.18f, 0.72f, 1f, 0.003f, 0.20f, 0.78f, 0.18f, 6.4f, 0.08f, 0.03f)
-        p("syn_soft", "Soft Lead", ToneCategory.SYNTH, SynthArchitecture.PAD_ATMOSPHERE, 0.44f, 0.16f, 0.24f, 1f, 0.048f, 0.38f, 0.78f, 0.46f, 4.8f, 0.14f, 0.03f)
-        p("syn_flanger", "Flanger Lead", ToneCategory.SYNTH, SynthArchitecture.SUPER_SAW, 0.88f, 0.32f, 0.66f, 1f, 0.012f, 0.28f, 0.84f, 0.34f, 5.6f, 0.20f, 0.04f)
-        p("syn_fantasy", "Fantasia Pad", ToneCategory.SYNTH, SynthArchitecture.BELL_CHIME, 0.84f, 0.28f, 0.56f, 3f, 0.012f, 1.45f, 0.58f, 1.15f, 4.4f, 0.14f, 0.05f, fav = true)
+        // === L. POPULAR KEYBOARD & ELECTRONIC TONES (Complete Family L + Famous Keyboard Inspirations) ===
+        p("key_dance_pno", "Dance Piano", ToneCategory.KEYBOARD_FX, SynthArchitecture.ACOUSTIC_PIANO, 0.94f, 0.10f, 0.48f, 2f, 0.001f, 0.85f, 0.18f, 0.24f, 4.5f, 0f, 0.18f, sub = "M1 House Piano", insp = "M1 Classic Style", variant = 1)
+        p("key_pop_kbd", "Pop Keyboard", ToneCategory.KEYBOARD_FX, SynthArchitecture.FM_EPIANO, 0.82f, 0.12f, 0.54f, 3f, 0.003f, 1.15f, 0.38f, 0.40f, 4.8f, 0.06f, 0.06f, sub = "Pop Workstation", insp = "Motif/Montage Style")
+        p("key_synth_brass", "Synth Brass", ToneCategory.KEYBOARD_FX, SynthArchitecture.ANALOG_SYNTH, 0.86f, 0.26f, 0.66f, 1f, 0.025f, 0.36f, 0.80f, 0.36f, 4.8f, 0.08f, 0.04f, sub = "80s Brass", insp = "JUNO Style")
+        p("key_synth_str", "Synth Strings", ToneCategory.KEYBOARD_FX, SynthArchitecture.ENSEMBLE_STRINGS, 0.72f, 0.34f, 0.44f, 1f, 0.18f, 0.40f, 0.90f, 0.82f, 4.8f, 0.12f, 0.03f, sub = "Analog String", insp = "JUNO Style")
+        p("key_dig_bells", "Digital Bells", ToneCategory.KEYBOARD_FX, SynthArchitecture.BELL_CHIME, 0.92f, 0.14f, 0.72f, 4.0f, 0.002f, 1.40f, 0.16f, 0.95f, 4.4f, 0.08f, 0.04f, sub = "FM Bell", insp = "DX7 FM Style")
+        p("key_cryst_bells", "Crystal Bells", ToneCategory.KEYBOARD_FX, SynthArchitecture.BELL_CHIME, 0.96f, 0.20f, 0.66f, 5.0f, 0.002f, 1.65f, 0.20f, 1.15f, 4.2f, 0.10f, 0.03f, sub = "Sparkle", insp = "Fantom Style")
+        p("key_fantasy_snd", "Fantasy Sound", ToneCategory.KEYBOARD_FX, SynthArchitecture.BELL_CHIME, 0.88f, 0.30f, 0.60f, 3.0f, 0.010f, 1.50f, 0.62f, 1.15f, 4.4f, 0.14f, 0.04f, sub = "Classic Stack", insp = "Triton Style", packId = "pk_synth_legends")
+        p("key_pluck_syn", "Pluck Synth", ToneCategory.KEYBOARD_FX, SynthArchitecture.GUITAR_PLUCK, 0.86f, 0.16f, 0.56f, 2f, 0.002f, 0.42f, 0.08f, 0.22f, 4.5f, 0.02f, 0.06f, sub = "EDM Pluck")
+        p("key_elec_piano", "Electronic Piano", ToneCategory.KEYBOARD_FX, SynthArchitecture.FM_EPIANO, 0.80f, 0.10f, 0.60f, 4f, 0.003f, 1.25f, 0.34f, 0.48f, 5.0f, 0.08f, 0.05f, sub = "Electronic")
+        p("key_retro80s", "Retro 80s Keyboard", ToneCategory.KEYBOARD_FX, SynthArchitecture.ANALOG_SYNTH, 0.78f, 0.26f, 0.58f, 1f, 0.018f, 0.40f, 0.72f, 0.44f, 5.2f, 0.10f, 0.04f, sub = "80s Poly", insp = "JUNO Style", packId = "pk_synth_legends")
+        p("key_house_syn", "House Synth", ToneCategory.KEYBOARD_FX, SynthArchitecture.DRAWBAR_ORGAN, 0.86f, 0.18f, 0.70f, 2f, 0.003f, 0.22f, 0.56f, 0.20f, 5.6f, 0.10f, 0.06f, sub = "Deep Chord", insp = "M1 Classic Style", packId = "pk_synth_legends")
+        p("key_trance_lead", "Trance Lead", ToneCategory.KEYBOARD_FX, SynthArchitecture.SUPER_SAW, 0.96f, 0.44f, 0.80f, 1f, 0.006f, 0.30f, 0.86f, 0.38f, 5.2f, 0.08f, 0.04f, sub = "Uplifting", packId = "pk_synth_legends")
+        p("key_edm_lead", "EDM Lead", ToneCategory.KEYBOARD_FX, SynthArchitecture.SUPER_SAW, 0.95f, 0.38f, 0.78f, 1f, 0.004f, 0.26f, 0.84f, 0.30f, 5.6f, 0.08f, 0.04f, sub = "Big Room", packId = "pk_synth_legends")
+        p("key_cinematic_keys", "Cinematic Keys", ToneCategory.KEYBOARD_FX, SynthArchitecture.PAD_ATMOSPHERE, 0.72f, 0.28f, 0.46f, 2f, 0.025f, 1.55f, 0.68f, 1.15f, 4.2f, 0.14f, 0.06f, sub = "Score Hybrid", insp = "Kronos Style", packId = "pk_cinema_orch")
+        p("key_gm_grand", "GM Studio Keys", ToneCategory.KEYBOARD_FX, SynthArchitecture.ACOUSTIC_PIANO, 0.70f, 0.06f, 0.30f, 2f, 0.004f, 1.25f, 0.22f, 0.40f, 4.5f, 0f, 0.10f, sub = "GM Standard", insp = "GM Bank")
 
-        // Guitar & Pluck
-        p("gtr_steel", "Steel Guitar", ToneCategory.GUITAR_PLUCK, SynthArchitecture.GUITAR_PLUCK, 0.84f, 0.08f, 0.42f, 2f, 0.002f, 1.05f, 0.08f, 0.32f, 4.5f, 0.04f, 0.14f)
-        p("gtr_clean", "Clean Guitar", ToneCategory.GUITAR_PLUCK, SynthArchitecture.GUITAR_PLUCK, 0.72f, 0.06f, 0.36f, 2f, 0.003f, 1.15f, 0.22f, 0.34f, 4.6f, 0.06f, 0.08f)
-        p("gtr_rock", "Rock Guitar", ToneCategory.GUITAR_PLUCK, SynthArchitecture.GUITAR_PLUCK, 0.92f, 0.14f, 0.82f, 2f, 0.003f, 1.25f, 0.55f, 0.36f, 5.4f, 0.12f, 0.10f)
-        p("gtr_mandolin", "Mandolin", ToneCategory.GUITAR_PLUCK, SynthArchitecture.BANJO_PLUCK, 0.90f, 0.22f, 0.58f, 2f, 0.002f, 0.72f, 0.08f, 0.22f, 6.8f, 0.12f, 0.16f)
-        p("gtr_dulcimer", "Dulcimer", ToneCategory.GUITAR_PLUCK, SynthArchitecture.SANTOOR, 0.86f, 0.22f, 0.56f, 3f, 0.002f, 1.20f, 0.06f, 0.56f, 4.0f, 0.04f, 0.10f)
-        p("gtr_koto", "Koto Pluck", ToneCategory.GUITAR_PLUCK, SynthArchitecture.BANJO_PLUCK, 0.84f, 0.10f, 0.62f, 2f, 0.002f, 0.92f, 0.04f, 0.34f, 4.6f, 0.06f, 0.16f)
-        p("gtr_harp", "Concert Harp", ToneCategory.GUITAR_PLUCK, SynthArchitecture.GUITAR_PLUCK, 0.66f, 0.06f, 0.26f, 2f, 0.004f, 1.65f, 0.08f, 0.85f, 4.2f, 0.04f, 0.06f)
-
-        // Organ & Accordion
-        p("org_80s", "80s Synth Organ", ToneCategory.ORGAN, SynthArchitecture.DRAWBAR_ORGAN, 0.82f, 0.16f, 0.68f, 2f, 0.006f, 0.16f, 0.92f, 0.20f, 6.0f, 0.16f, 0.05f)
-        p("org_reed", "Reed Organ", ToneCategory.ORGAN, SynthArchitecture.HARMONIUM, 0.66f, 0.14f, 0.54f, 1f, 0.028f, 0.20f, 0.92f, 0.26f, 5.0f, 0.08f, 0.06f)
-        p("org_accordion", "Live Accordion", ToneCategory.ORGAN, SynthArchitecture.ACCORDION, 0.78f, 0.26f, 0.62f, 1f, 0.018f, 0.16f, 0.94f, 0.22f, 5.4f, 0.12f, 0.08f, fav = true)
-        p("org_mouth", "Mouth Organ", ToneCategory.ORGAN, SynthArchitecture.ACCORDION, 0.80f, 0.18f, 0.58f, 1f, 0.014f, 0.18f, 0.90f, 0.20f, 5.8f, 0.18f, 0.10f)
-        p("org_bluesharp", "Blues Harp", ToneCategory.ORGAN, SynthArchitecture.ACCORDION, 0.84f, 0.14f, 0.66f, 1f, 0.012f, 0.16f, 0.88f, 0.18f, 6.4f, 0.24f, 0.14f)
-
-        // Choir & Special FX
-        p("cfx_female", "Female Choir", ToneCategory.CHOIR_FX, SynthArchitecture.CHOIR_FORMANT, 0.66f, 0.26f, 0.30f, 1f, 0.22f, 0.38f, 0.90f, 0.86f, 5.0f, 0.16f, 0.06f)
-        p("cfx_film", "Film Choir", ToneCategory.CHOIR_FX, SynthArchitecture.CHOIR_FORMANT, 0.74f, 0.34f, 0.38f, 1f, 0.36f, 0.44f, 0.94f, 1.12f, 4.4f, 0.14f, 0.07f)
-        p("cfx_orchhit", "Orchestra Hit", ToneCategory.CHOIR_FX, SynthArchitecture.ORCH_HIT, 0.94f, 0.36f, 0.86f, 1f, 0.004f, 0.48f, 0.08f, 0.28f, 4.5f, 0f, 0.16f)
-        p("cfx_bells", "Stage Bells", ToneCategory.CHOIR_FX, SynthArchitecture.BELL_CHIME, 0.90f, 0.16f, 0.74f, 3.5f, 0.002f, 1.55f, 0.14f, 1.10f, 4.2f, 0.06f, 0.04f)
-        p("cfx_chimes", "Wind Chimes", ToneCategory.CHOIR_FX, SynthArchitecture.BELL_CHIME, 0.95f, 0.30f, 0.68f, 4.2f, 0.002f, 1.85f, 0.06f, 1.40f, 4.0f, 0.04f, 0.08f)
-        p("cfx_musicbox", "Music Box", ToneCategory.CHOIR_FX, SynthArchitecture.BELL_CHIME, 0.88f, 0.06f, 0.50f, 3.0f, 0.002f, 1.15f, 0.04f, 0.68f, 4.0f, 0f, 0.04f)
-        p("cfx_cinefx", "Cinematic FX", ToneCategory.CHOIR_FX, SynthArchitecture.PAD_ATMOSPHERE, 0.76f, 0.48f, 0.64f, 2.5f, 0.45f, 0.95f, 0.88f, 1.85f, 2.8f, 0.28f, 0.18f)
+        // === M. DRUM & PERCUSSION SOUNDS (Complete Family M - Playable across Keyboard & Pads) ===
+        p("oth_drums", "Studio Drum Kit", ToneCategory.DRUMS, SynthArchitecture.DRUM_KIT, 0.80f, 0.04f, 0.72f, 1f, 0.001f, 0.38f, 0.01f, 0.16f, 4.0f, 0f, 0.32f, sub = "Full Kit")
+        p("drm_acoustic_kit", "Acoustic Drum Kit", ToneCategory.DRUMS, SynthArchitecture.DRUM_KIT, 0.82f, 0.04f, 0.70f, 1f, 0.001f, 0.40f, 0.01f, 0.18f, 4.0f, 0f, 0.30f, sub = "Acoustic Kit", variant = 0)
+        p("drm_electro_kit", "Electronic Drum Kit", ToneCategory.DRUMS, SynthArchitecture.DRUM_KIT, 0.88f, 0.04f, 0.84f, 1f, 0.001f, 0.42f, 0.01f, 0.20f, 4.0f, 0f, 0.34f, sub = "808/909 Kit", variant = 1)
+        p("drm_rock_kit", "Rock Kit", ToneCategory.DRUMS, SynthArchitecture.DRUM_KIT, 0.86f, 0.05f, 0.78f, 1f, 0.001f, 0.38f, 0.01f, 0.18f, 4.0f, 0f, 0.34f, sub = "Arena Rock", packId = "pk_pro_drums", variant = 2)
+        p("drm_jazz_kit", "Jazz Kit", ToneCategory.DRUMS, SynthArchitecture.DRUM_KIT, 0.74f, 0.03f, 0.56f, 1f, 0.001f, 0.34f, 0.01f, 0.16f, 4.0f, 0f, 0.24f, sub = "Brush & Ride", packId = "pk_pro_drums", variant = 0)
+        p("drm_pop_kit", "Pop Kit", ToneCategory.DRUMS, SynthArchitecture.DRUM_KIT, 0.84f, 0.04f, 0.72f, 1f, 0.001f, 0.36f, 0.01f, 0.16f, 4.0f, 0f, 0.30f, sub = "Pop Stage")
+        p("drm_hiphop_kit", "Hip-Hop Kit", ToneCategory.DRUMS, SynthArchitecture.DRUM_KIT, 0.78f, 0.04f, 0.86f, 1f, 0.001f, 0.48f, 0.01f, 0.22f, 4.0f, 0f, 0.32f, sub = "Boom Bap", packId = "pk_pro_drums", variant = 1)
+        p("drm_trap_kit", "Trap Kit", ToneCategory.DRUMS, SynthArchitecture.DRUM_KIT, 0.90f, 0.04f, 0.90f, 1f, 0.001f, 0.54f, 0.01f, 0.24f, 4.0f, 0f, 0.36f, sub = "808 Sub Trap", packId = "pk_pro_drums", variant = 1)
+        p("drm_edm_kit", "EDM Kit", ToneCategory.DRUMS, SynthArchitecture.DRUM_KIT, 0.92f, 0.05f, 0.88f, 1f, 0.001f, 0.40f, 0.01f, 0.20f, 4.0f, 0f, 0.34f, sub = "Festival", packId = "pk_pro_drums", variant = 2)
+        p("drm_vintage_kit", "Vintage Drum Kit", ToneCategory.DRUMS, SynthArchitecture.DRUM_KIT, 0.72f, 0.04f, 0.68f, 1f, 0.001f, 0.36f, 0.01f, 0.18f, 4.0f, 0f, 0.28f, sub = "70s Analog", packId = "pk_pro_drums", variant = 1)
+        p("drm_kick", "Kick Drum", ToneCategory.DRUMS, SynthArchitecture.MELODIC_PERC, 0.48f, 0.02f, 0.80f, 1f, 0.001f, 0.36f, 0.01f, 0.14f, 4.0f, 0f, 0.18f, sub = "Drum Piece", variant = 10)
+        p("drm_snare", "Snare Drum", ToneCategory.DRUMS, SynthArchitecture.MELODIC_PERC, 0.86f, 0.03f, 0.66f, 1f, 0.001f, 0.24f, 0.01f, 0.12f, 4.0f, 0f, 0.48f, sub = "Drum Piece", variant = 11)
+        p("drm_clap", "Hand Clap", ToneCategory.DRUMS, SynthArchitecture.MELODIC_PERC, 0.88f, 0.04f, 0.50f, 1f, 0.001f, 0.22f, 0.01f, 0.14f, 4.0f, 0f, 0.58f, sub = "Drum Piece", variant = 12)
+        p("drm_hihat", "Hi-Hat", ToneCategory.DRUMS, SynthArchitecture.MELODIC_PERC, 0.96f, 0.02f, 0.40f, 1f, 0.001f, 0.14f, 0.01f, 0.08f, 4.0f, 0f, 0.72f, sub = "Drum Piece", variant = 13)
+        p("drm_cymbal", "Crash Cymbal", ToneCategory.DRUMS, SynthArchitecture.MELODIC_PERC, 0.96f, 0.06f, 0.50f, 1f, 0.002f, 0.95f, 0.01f, 0.65f, 4.0f, 0f, 0.78f, sub = "Cymbal", variant = 14)
+        p("drm_toms", "Acoustic Toms", ToneCategory.DRUMS, SynthArchitecture.MELODIC_PERC, 0.58f, 0.03f, 0.64f, 1f, 0.001f, 0.42f, 0.01f, 0.18f, 4.0f, 0f, 0.14f, sub = "Toms", variant = 15)
+        p("drm_conga", "Conga", ToneCategory.DRUMS, SynthArchitecture.MELODIC_PERC, 0.68f, 0.03f, 0.60f, 1f, 0.001f, 0.34f, 0.01f, 0.16f, 4.0f, 0f, 0.16f, sub = "Latin Perc", variant = 4)
+        p("drm_bongo", "Bongo", ToneCategory.DRUMS, SynthArchitecture.MELODIC_PERC, 0.74f, 0.03f, 0.58f, 1f, 0.001f, 0.26f, 0.01f, 0.14f, 4.0f, 0f, 0.18f, sub = "Latin Perc", variant = 5)
+        p("drm_tambourine", "Tambourine", ToneCategory.DRUMS, SynthArchitecture.MELODIC_PERC, 0.94f, 0.04f, 0.42f, 1f, 0.001f, 0.22f, 0.01f, 0.12f, 4.0f, 0f, 0.66f, sub = "Hand Perc", variant = 13)
+        p("drm_shaker", "Shaker", ToneCategory.DRUMS, SynthArchitecture.MELODIC_PERC, 0.92f, 0.02f, 0.30f, 1f, 0.005f, 0.14f, 0.01f, 0.08f, 4.0f, 0f, 0.70f, sub = "Hand Perc", variant = 13)
+        p("oth_perc", "World Percussion", ToneCategory.DRUMS, SynthArchitecture.MELODIC_PERC, 0.72f, 0.08f, 0.58f, 1f, 0.002f, 0.40f, 0.02f, 0.18f, 4.0f, 0f, 0.28f, sub = "World Perc", packId = "pk_pro_drums")
     }
 
     fun findById(id: String): SynthTone = tones.firstOrNull { it.id == id } ?: tones.first()
@@ -605,21 +778,23 @@ object SynthCatalog {
     )
 
     val soundPacks: List<SoundPackInfo> = listOf(
-        SoundPackInfo("pk_concert", "Concert Grand Collection", 42, 9, "Close/room stereo pianos with key-release damper modeling.", "pno_concert"),
-        SoundPackInfo("pk_ep", "Vintage Electric Piano", 28, 6, "Tine Rhodes, Wurlitzer bark, and FM DX ballad keys.", "ep_rhodes"),
-        SoundPackInfo("pk_organ", "Professional Organ", 19, 7, "9-drawbar rotary, church pipe, rock drive & gospel organs.", "org_hammond"),
-        SoundPackInfo("pk_cinema", "Cinematic Orchestra", 54, 8, "Wide ensemble strings, solo cello, violin & pizzicato.", "str_cinema"),
-        SoundPackInfo("pk_indian", "Indian Instrument Pack", 36, 9, "Harmonium, Sitar, Santoor, Bansuri, Shehnai, Tabla & Tanpura.", "ind_sitar"),
-        SoundPackInfo("pk_bollywood", "Bollywood Keyboard Pack", 24, 6, "Film strings, lead reeds, dhol percussion & stage layers.", "ind_strings"),
-        SoundPackInfo("pk_worship", "Worship Keyboard Pack", 31, 6, "Warm felt pianos, shimmer pads & cathedral hall tails.", "pno_soft"),
-        SoundPackInfo("pk_synthwave", "Synthwave Collection", 22, 5, "Analog brass, arpeggiator pulses & vintage poly leads.", "syn_vintage"),
-        SoundPackInfo("pk_edm", "EDM Synth Collection", 26, 6, "Hyper supersaws, punchy basses & festival anthems.", "syn_supersaw"),
-        SoundPackInfo("pk_analog", "Vintage Analog Pack", 18, 5, "Raw VA oscillators, warm detuned stacks & sub layers.", "syn_analog"),
-        SoundPackInfo("pk_drums", "Professional Drum Pack", 16, 4, "808 kicks, crispy snares, world percussion & cymbals.", "oth_drums"),
-        SoundPackInfo("pk_world", "World Music Collection", 29, 6, "Acoustic/nylon guitars, flutes, clarinet & world drums.", "oth_aguitar"),
-        SoundPackInfo("pk_ambient", "Ambient Sound Collection", 34, 5, "Evolving drones, choral formants & shimmering textures.", "syn_ambient"),
-        SoundPackInfo("pk_acoustic", "Acoustic Instrument Pack", 27, 7, "Solo winds, brass ensemble, saxophone & plucked guitars.", "oth_sax")
+        // Optional Offline Download Expansion Packs (Not pre-downloaded; installable into local storage)
+        SoundPackInfo("pk_concert_pro", "CFX & Felt Concert Grand Pro", 18, 3, "Multi-velocity CFX-style Grand, Felt Intimate & Montage Piano.", "pno_cfx_pro", isCoreBundled = false),
+        SoundPackInfo("pk_stage_ep", "Nord & DX7 Stage EP Pack", 16, 3, "Classic stage tines, FM crystal bells & driven reed EP.", "ep_nord_mk2", isCoreBundled = false),
+        SoundPackInfo("pk_cinema_orch", "Symphonic Cinema & Choir", 26, 10, "Tremolo strings, French horn, cathedral/ethereal choirs & cinema pads.", "str_symphonic", isCoreBundled = false),
+        SoundPackInfo("pk_indian_maestro", "Indian Classical Maestro", 22, 8, "Mridangam, Pakhawaj, Veena, Sarod, Esraj, Swarmandal & Folk Ektara.", "ind_mridangam", isCoreBundled = false),
+        SoundPackInfo("pk_synth_legends", "Workstation & Synth Legends", 20, 9, "Retro 80s poly, Fantasy stack, Space pads, Trance & House synths.", "key_fantasy_snd", isCoreBundled = false),
+        SoundPackInfo("pk_pro_drums", "Pro Studio & Trap Drum Kits", 15, 7, "Rock, Jazz, Hip-Hop, Trap 808, EDM, Vintage & World Percussion kits.", "drm_trap_kit", isCoreBundled = false),
+        // Core Pre-Bundled Banks (Always Available Offline)
+        SoundPackInfo("pk_concert", "Core Concert Grand Bank", 42, 19, "Built-in close/room stereo pianos with key-release damper modeling.", "pno_concert", isCoreBundled = true),
+        SoundPackInfo("pk_ep", "Core Electric Piano Bank", 28, 11, "Tine Rhodes, Wurlitzer bark, and FM DX ballad keys.", "ep_rhodes", isCoreBundled = true),
+        SoundPackInfo("pk_organ", "Core Professional Organ", 19, 14, "9-drawbar rotary, church pipe, harmonium, accordion & gospel.", "org_hammond", isCoreBundled = true),
+        SoundPackInfo("pk_indian", "Core Indian Instrument Bank", 36, 18, "Harmonium, Sitar, Santoor, Bansuri, Shehnai, Tabla & Tanpura.", "ind_sitar", isCoreBundled = true),
+        SoundPackInfo("pk_edm", "Core Synthesizer & Leads", 26, 22, "Hyper supersaws, analog synths, pulse arps & stage leads.", "syn_supersaw", isCoreBundled = true),
+        SoundPackInfo("pk_world", "Core Guitar, Brass & Mallets", 29, 40, "Acoustic/electric guitars, saxophones, brass, marimba & bells.", "oth_aguitar", isCoreBundled = true)
     )
+
+    fun findPackById(packId: String): SoundPackInfo? = soundPacks.firstOrNull { it.id == packId }
 }
 
 enum class HandMode(val label: String, val shortLabel: String) {

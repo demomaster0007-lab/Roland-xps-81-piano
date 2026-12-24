@@ -14,6 +14,7 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.locks.ReentrantLock
@@ -117,6 +118,17 @@ class SynthAudioEngine(
 
     private val _sampleWaveform = MutableStateFlow<FloatArray>(FloatArray(0))
     val sampleWaveform: StateFlow<FloatArray> = _sampleWaveform.asStateFlow()
+
+    // Loaded wavetable frames for downloaded expansion sound packs (toneId -> 3 layers * 512 floats)
+    private val loadedPackWavetables = ConcurrentHashMap<String, FloatArray>()
+
+    fun installPackWavetables(map: Map<String, FloatArray>) {
+        if (map.isNotEmpty()) loadedPackWavetables.putAll(map)
+    }
+
+    fun removePackWavetables(toneIds: List<String>) {
+        toneIds.forEach { loadedPackWavetables.remove(it) }
+    }
 
     private var roundRobinIdx = 0
     private var rngState = 0x13579BDF
@@ -828,12 +840,19 @@ class SynthAudioEngine(
         return (bufferFrames * 3f * 1000f) / sampleRate.toFloat()
     }
 
+    internal fun renderTestBuffer(frames: Int = 256): ShortArray {
+        val pcm = ShortArray(frames * 2)
+        renderBlock(pcm, frames)
+        return pcm
+    }
+
     private fun renderBlock(outPcm: ShortArray, frames: Int): AudioTelemetry {
         val sr = sampleRate.toFloat()
         val invSr = 1f / sr
         val fx = effects
         val sd = synthDesign
         val bendRatio = 2.0.pow(pitchBendSemis / 12.0).toFloat()
+        val fineRatio = if (fx.fineTuneCents != 0) 2.0.pow(fx.fineTuneCents / 1200.0).toFloat() else 1f
         val masterGain = (fx.masterVolume * fx.expression * focusDuckGain).coerceIn(0f, 1.25f)
         val vibGlobal = (fx.vibratoDepth + modWheel * 0.5f + aftertouch * 0.3f).coerceIn(0f, 1f)
 
@@ -873,7 +892,7 @@ class SynthAudioEngine(
         val eqMidGain = 0.5f + fx.eqMid
         val eqHighGain = 0.5f + fx.eqHigh
         val distDrive = 1f + fx.distortion * 12f
-        val width = fx.stereoWidth.coerceIn(0f, 1f)
+        val width = if (fx.monoOutput) 0f else fx.stereoWidth.coerceIn(0f, 1f)
         val bitSkip = (1 + (fx.bitCrusher * 14f).toInt()).coerceAtLeast(1)
         val bitLevels = (2f.pow((16f - fx.bitCrusher * 12f).coerceIn(3f, 16f)))
         val loopPeriod = (sr * 2.2f).toInt()
@@ -945,7 +964,13 @@ class SynthAudioEngine(
                                 (tone.arch == SynthArchitecture.ACOUSTIC_PIANO ||
                                     tone.arch == SynthArchitecture.PLUCKED_SITAR ||
                                     tone.arch == SynthArchitecture.GUITAR_PLUCK ||
-                                    tone.arch == SynthArchitecture.SANTOOR)
+                                    tone.arch == SynthArchitecture.SANTOOR ||
+                                    tone.arch == SynthArchitecture.MALLET_WOOD ||
+                                    tone.arch == SynthArchitecture.MALLET_METAL ||
+                                    tone.arch == SynthArchitecture.BASS_ACOUSTIC ||
+                                    tone.arch == SynthArchitecture.BASS_SLAP ||
+                                    tone.arch == SynthArchitecture.DRUM_KIT ||
+                                    tone.arch == SynthArchitecture.MELODIC_PERC)
                             ) {
                                 v.env *= (1f - invSr * 0.6f)
                                 if (v.env < 0.003f) { v.active = false; v.stage = EnvStage.IDLE; continue }
@@ -967,7 +992,7 @@ class SynthAudioEngine(
                         if (sd.lfoDestination == LfoDestination.PITCH) sd.lfoDepth * 0.8f else 0f
                     val vibMult = 1f + lfoVal * vibDepth * 0.015f
 
-                    val freq = v.frequency * bendRatio * vibMult
+                    val freq = v.frequency * bendRatio * fineRatio * vibMult
                     val inc = freq * invSr
                     v.phase1 += inc
                     val wrapped = v.phase1 >= 1f
@@ -988,7 +1013,7 @@ class SynthAudioEngine(
                     val sig = if (v.isCustomSample && customSampleData != null) {
                         val buf = customSampleData!!
                         val rateRatio = (customSampleRate.toFloat() / sr) * customSpeedRatio *
-                            2.0.pow((v.midiNote - customSampleRootMidi + effects.pitchShiftSemis) / 12.0).toFloat() * bendRatio
+                            2.0.pow((v.midiNote - customSampleRootMidi + effects.pitchShiftSemis) / 12.0).toFloat() * bendRatio * fineRatio
                         val idx = v.samplePos.toInt()
                         if (idx >= buf.size - 1) {
                             if (customLoopEnabled) {
@@ -1244,7 +1269,12 @@ class SynthAudioEngine(
                 val topR = sumR - eqHighR
                 sumR = eqLowR * eqLowGain + midR * eqMidGain + topR * (eqHighGain + fx.exciter * 0.5f)
 
-                // Master gain + Compressor + Limiter
+                // Master gain + Mono collapse + Compressor + Limiter
+                if (fx.monoOutput) {
+                    val m = (sumL + sumR) * 0.5f
+                    sumL = m
+                    sumR = m
+                }
                 sumL *= masterGain; sumR *= masterGain
                 val instAbs = max(abs(sumL), abs(sumR))
                 if (fx.compressor > 0.05f) {
@@ -1375,15 +1405,42 @@ class SynthAudioEngine(
         return if (ringMix > 0.01f) core * (1f - ringMix) + (o1 * o2) * ringMix else core
     }
 
+    private fun samplePackWavetable(wav: FloatArray, phase: Float, velocity: Float): Float {
+        val frameLen = 512
+        if (wav.size < frameLen * 3) return 0f
+        val p = ((phase % 1f) + 1f) % 1f
+        val idxFloat = p * frameLen
+        val i0 = idxFloat.toInt().coerceIn(0, frameLen - 1)
+        val i1 = (i0 + 1) % frameLen
+        val frac = idxFloat - i0
+
+        val scaledVel = (velocity.coerceIn(0f, 1f) * 2f)
+        val layerA = scaledVel.toInt().coerceIn(0, 1)
+        val layerB = (layerA + 1).coerceAtMost(2)
+        val lMix = (scaledVel - layerA).coerceIn(0f, 1f)
+
+        val offA = layerA * frameLen
+        val offB = layerB * frameLen
+        val sA = wav[offA + i0] * (1f - frac) + wav[offA + i1] * frac
+        val sB = wav[offB + i0] * (1f - frac) + wav[offB + i1] * frac
+        return sA * (1f - lMix) + sB * lMix
+    }
+
     private fun synthesizeVoiceSample(v: Voice): Float {
         val p1 = v.phase1; val p2 = v.phase2; val p3 = v.phase3; val p4 = v.phase4; val pm = v.phaseMod
         val t = v.tone; val vel = v.velocity
-        return when (t.arch) {
+        val baseSig = when (t.arch) {
             SynthArchitecture.ACOUSTIC_PIANO -> {
-                val fund = sin(TWO_PI * p1) * 0.52f + sin(TWO_PI * p2) * 0.24f
-                val h2 = sin(TWO_PI * (p1 * 2f + 0.003f)) * (0.28f + vel * 0.14f) * t.brightness
-                val h3 = sin(TWO_PI * (p1 * 3f + 0.008f)) * (0.14f + vel * 0.10f) * t.brightness
-                val h4 = sin(TWO_PI * (p1 * 4f + 0.014f)) * 0.07f * t.brightness * v.env
+                val variantDetune = when (t.harmonicVariant) {
+                    1 -> 0.008f // Honky-Tonk / Upright detune
+                    2 -> 0.002f // C7/Yamaha Bright clarity
+                    3 -> 0.004f // Warm Bosendorfer body
+                    else -> 0.003f
+                }
+                val fund = sin(TWO_PI * p1) * 0.50f + sin(TWO_PI * (p2 + variantDetune)) * (0.24f + (t.harmonicVariant % 2) * 0.05f)
+                val h2 = sin(TWO_PI * (p1 * 2f + 0.003f)) * (0.26f + vel * 0.16f) * t.brightness
+                val h3 = sin(TWO_PI * (p1 * 3f + 0.008f)) * (0.14f + vel * 0.11f) * t.brightness
+                val h4 = sin(TWO_PI * (p1 * 4f + 0.014f)) * (0.07f + vel * 0.06f) * t.brightness * v.env
                 val h5 = sin(TWO_PI * (p1 * 5f)) * 0.04f * t.brightness * v.env
                 val hammer = nextNoise() * v.clickEnv * v.clickEnv * t.noiseAmt * (0.6f + vel * 0.7f)
                 fund + h2 + h3 + h4 + h5 + hammer
@@ -1392,19 +1449,21 @@ class SynthAudioEngine(
                 val modIdx = t.fmIndex * (1.5f * v.env + 0.35f) * (0.6f + vel * 0.9f)
                 val carrier = sin(TWO_PI * p1 + sin(TWO_PI * pm) * modIdx)
                 val warmBody = sin(TWO_PI * p2) * 0.32f
-                val bark = if (t.id == "ep_wurli") tanh(carrier * 2.2f) * 0.25f else 0f
+                val bark = if (t.id.contains("wurli") || t.harmonicVariant == 2) tanh(carrier * 2.2f) * 0.25f else 0f
                 val tine = sin(TWO_PI * (p1 * 4f)) * v.clickEnv * 0.18f * t.brightness
                 carrier * 0.65f + warmBody + tine + bark
             }
             SynthArchitecture.DRAWBAR_ORGAN -> {
+                val perc = if (t.harmonicVariant == 1) sin(TWO_PI * (p1 * 3f)) * v.clickEnv * 0.28f else 0f
                 val d = sin(TWO_PI * (p1 * 0.5f)) * 0.34f + sin(TWO_PI * p1) * 0.38f +
                     sin(TWO_PI * (p1 * 1.5f)) * 0.18f + sin(TWO_PI * (p1 * 2f)) * 0.24f * t.brightness +
                     sin(TWO_PI * (p1 * 4f)) * 0.14f * t.brightness + sin(TWO_PI * (p1 * 8f)) * 0.06f * t.brightness
-                d + nextNoise() * v.clickEnv * 0.15f
+                d + perc + nextNoise() * v.clickEnv * 0.15f
             }
             SynthArchitecture.ENSEMBLE_STRINGS ->
                 ((p1 * 2f - 1f) + (p2 * 2f - 1f) + (p3 * 2f - 1f) + (p4 * 2f - 1f)) * 0.24f +
-                    sin(TWO_PI * p1) * 0.22f + nextNoise() * 0.04f * t.noiseAmt * (0.4f + v.clickEnv)
+                    sin(TWO_PI * p1) * (if (t.harmonicVariant == 2) 0.32f else 0.22f) +
+                    nextNoise() * 0.04f * t.noiseAmt * (0.4f + v.clickEnv)
             SynthArchitecture.ANALOG_SYNTH ->
                 (p1 * 2f - 1f) * 0.45f + (p2 * 2f - 1f) * 0.35f +
                     (if (p1 < 0.5f) 1f else -1f) * 0.22f + (if (p3 < 0.36f) 0.8f else -0.8f) * 0.20f * t.brightness
@@ -1428,14 +1487,33 @@ class SynthAudioEngine(
                 (if (p1 < 0.42f) 0.75f else -0.75f) * 0.4f + (p2 * 2f - 1f) * 0.35f + sin(TWO_PI * p1 * 3f) * 0.32f * t.brightness + nextNoise() * t.noiseAmt * 0.12f
             SynthArchitecture.TANPURA_DRONE ->
                 sin(TWO_PI * p1) * 0.35f + sin(TWO_PI * p2 * 1.5f) * 0.28f + sin(TWO_PI * p3 * 2.0f) * 0.24f + sin(p1 * 5f * TWO_PI) * 0.14f
-            SynthArchitecture.GUITAR_PLUCK ->
-                sin(TWO_PI * p1) * 0.50f + sin(TWO_PI * p1 * 2f) * 0.28f * t.brightness + (p1 * 2f - 1f) * v.env * 0.35f * t.brightness + nextNoise() * v.clickEnv * 0.28f
+            SynthArchitecture.GUITAR_PLUCK -> {
+                val grit = if (t.harmonicVariant == 2) tanh(((p1 * 2f - 1f) + (p2 * 2f - 1f)) * (1.8f + vel)) * 0.55f else 0f
+                sin(TWO_PI * p1) * 0.48f + sin(TWO_PI * p1 * 2f) * 0.28f * t.brightness +
+                    (p1 * 2f - 1f) * v.env * 0.34f * t.brightness + grit + nextNoise() * v.clickEnv * 0.28f
+            }
             SynthArchitecture.BRASS_SECTION ->
                 tanh((((p1 * 2f - 1f) * 0.42f + (p2 * 2f - 1f) * 0.34f + (p3 * 2f - 1f) * 0.28f) * (0.8f + v.env * 1.2f)) + nextNoise() * v.clickEnv * 0.16f) * 0.72f
             SynthArchitecture.CHOIR_FORMANT ->
                 sin(TWO_PI * p1) * 0.42f + sin(TWO_PI * p2 * 2f) * 0.26f + sin(TWO_PI * p3 * 3f) * 0.20f + sin(TWO_PI * p4 * 1.004f) * 0.26f + nextNoise() * 0.05f
-            SynthArchitecture.TABLA_PERC, SynthArchitecture.DRUM_KIT ->
+            SynthArchitecture.TABLA_PERC ->
                 sin(TWO_PI * p1 * (1f + v.clickEnv * (if (t.id == "ind_dhol") 1.8f else 0.9f))) * 0.72f + nextNoise() * v.clickEnv * 0.55f
+            SynthArchitecture.DRUM_KIT -> {
+                val isElec = t.harmonicVariant == 1
+                val snap = v.clickEnv * v.clickEnv
+                when (v.midiNote % 12) {
+                    0, 1, 5 -> // Kick / Low Hit
+                        tanh(sin(TWO_PI * p1 * (0.42f + snap * (if (isElec) 2.4f else 1.7f))) * 1.5f) * 0.85f + nextNoise() * snap * 0.20f
+                    2, 4 -> // Snare
+                        sin(TWO_PI * p1 * (0.85f + snap * 0.8f)) * 0.45f + nextNoise() * v.clickEnv * 0.72f
+                    3 -> // Clap
+                        (nextNoise() * (0.5f + 0.5f * sin(p1 * 18f))) * v.clickEnv * 0.78f
+                    6, 8, 10 -> // Closed / Open Hi-Hat
+                        (nextNoise() * 0.7f + sin(TWO_PI * p1 * 7.3f) * 0.2f) * (if (v.midiNote % 12 == 10) 0.52f else v.clickEnv * 0.65f)
+                    else -> // Toms / Rim / Perc / Crash
+                        sin(TWO_PI * p1 * (0.7f + snap * 1.1f)) * 0.62f + nextNoise() * v.clickEnv * 0.38f
+                }
+            }
             SynthArchitecture.BANJO_PLUCK -> {
                 val twang = tanh((sin(TWO_PI * p1) + sin(TWO_PI * p1 * 2.01f) * 0.85f + sin(TWO_PI * p1 * 3.02f) * 0.65f + (p2 * 2f - 1f) * 0.4f) * (1.2f + v.clickEnv * 1.4f))
                 twang * 0.65f + sin(TWO_PI * p1 * 4f) * v.clickEnv * 0.30f * t.brightness + nextNoise() * v.clickEnv * 0.32f
@@ -1463,6 +1541,57 @@ class SynthAudioEngine(
                     tanh((pulse + bite) * (1.1f + vel * 0.8f)) * 0.55f + nextNoise() * v.clickEnv * 0.24f
                 }
             }
+            SynthArchitecture.MALLET_WOOD -> {
+                val bar = sin(TWO_PI * p1) * 0.68f + sin(TWO_PI * p1 * 4.0f) * 0.26f * v.clickEnv * t.brightness
+                val knock = nextNoise() * v.clickEnv * v.clickEnv * 0.34f
+                bar + knock
+            }
+            SynthArchitecture.MALLET_METAL -> {
+                val ring = sin(TWO_PI * p1) * 0.54f + sin(TWO_PI * p2 * 3.98f) * 0.24f * v.env +
+                    sin(TWO_PI * p3 * 6.02f) * 0.14f * v.clickEnv * t.brightness
+                ring + nextNoise() * v.clickEnv * 0.14f
+            }
+            SynthArchitecture.BASS_ACOUSTIC -> {
+                val body = sin(TWO_PI * p1) * 0.74f + sin(TWO_PI * p2 * 2f) * 0.22f * v.env +
+                    sin(TWO_PI * p1 * 3f) * 0.10f * t.brightness
+                body + nextNoise() * v.clickEnv * 0.18f
+            }
+            SynthArchitecture.BASS_SLAP -> {
+                val pop = sin(TWO_PI * p1) * 0.45f + (p1 * 2f - 1f) * (0.28f + vel * 0.25f) * t.brightness +
+                    sin(TWO_PI * p1 * 3.0f) * 0.22f * v.clickEnv
+                tanh(pop * (1.15f + vel * 0.7f)) * 0.68f + nextNoise() * v.clickEnv * 0.26f
+            }
+            SynthArchitecture.SAXOPHONE -> {
+                val reed = tanh(((p1 * 2f - 1f) * 0.55f + (if (p1 < 0.44f) 0.5f else -0.5f) * 0.35f) * (1.1f + vel * 0.6f))
+                reed * 0.62f + sin(TWO_PI * p2 * 2f) * 0.24f * t.brightness + nextNoise() * t.noiseAmt * (0.25f + v.clickEnv * 0.35f)
+            }
+            SynthArchitecture.WOODWIND_REED -> {
+                val hollow = (if (p1 < 0.50f) 0.65f else -0.65f) * 0.42f + sin(TWO_PI * p1) * 0.46f +
+                    sin(TWO_PI * p1 * 3f) * 0.22f * t.brightness
+                hollow + nextNoise() * t.noiseAmt * (0.20f + v.clickEnv * 0.30f)
+            }
+            SynthArchitecture.FRENCH_HORN -> {
+                val warmBrass = sin(TWO_PI * p1) * 0.52f + (p2 * 2f - 1f) * 0.28f * (0.35f + v.env * 0.65f) +
+                    sin(TWO_PI * p3 * 2f) * 0.22f * t.brightness
+                tanh(warmBrass * 1.15f) * 0.74f + nextNoise() * v.clickEnv * 0.12f
+            }
+            SynthArchitecture.MELODIC_PERC -> {
+                val snap = v.clickEnv * v.clickEnv
+                when (t.harmonicVariant) {
+                    10 -> tanh(sin(TWO_PI * p1 * (0.45f + snap * 2.0f)) * 1.4f) * 0.86f
+                    11 -> sin(TWO_PI * p1 * (0.9f + snap * 0.6f)) * 0.44f + nextNoise() * v.clickEnv * 0.72f
+                    12 -> (nextNoise() * (0.5f + 0.5f * sin(p1 * 20f))) * v.clickEnv * 0.80f
+                    13 -> (nextNoise() * 0.72f + sin(TWO_PI * p1 * 6.5f) * 0.18f) * v.clickEnv * 0.68f
+                    14 -> (nextNoise() * 0.78f + sin(TWO_PI * p1 * 5.2f) * 0.24f) * (0.3f + v.env * 0.7f)
+                    else -> sin(TWO_PI * p1 * (1f + snap * 1.1f)) * 0.70f + nextNoise() * v.clickEnv * 0.36f
+                }
+            }
+        }
+        val packWav = loadedPackWavetables[t.id]
+        return if (packWav != null) {
+            baseSig * 0.55f + samplePackWavetable(packWav, p1, vel) * 0.45f
+        } else {
+            baseSig
         }
     }
 

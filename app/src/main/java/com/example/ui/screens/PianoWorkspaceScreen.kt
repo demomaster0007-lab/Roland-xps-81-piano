@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DashboardCustomize
+import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
@@ -57,6 +58,9 @@ import com.example.ui.components.HardwareLedButton
 import com.example.ui.components.KeyboardOctaveMiniMap
 import com.example.ui.components.SynthKeyboard
 import com.example.ui.theme.CrimsonBright
+import com.example.ui.theme.GoldAccent
+import com.example.ui.theme.GoldBright
+import com.example.ui.theme.GoldDeep
 import com.example.ui.theme.LedAmberOn
 import com.example.ui.theme.LedCyanOn
 import com.example.ui.theme.LedGreenOn
@@ -103,6 +107,30 @@ fun PianoWorkspaceScreen(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            Row(
+                modifier = Modifier
+                    .height(48.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(GoldDeep)
+                    .border(1.dp, GoldAccent, RoundedCornerShape(8.dp))
+                    .clickable { viewModel.toggleInstrumentDropdown() }
+                    .testTag("piano_all_sounds_btn")
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.LibraryMusic,
+                    contentDescription = "Browse all ${SynthCatalog.tones.size} sounds",
+                    tint = GoldBright
+                )
+                Text(
+                    text = "ALL ${SynthCatalog.tones.size} SOUNDS ▾",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = GoldBright,
+                    maxLines = 1
+                )
+            }
             pianoTones.forEach { tone ->
                 val active = state.primaryTone.id == tone.id
                 Box(
@@ -279,11 +307,39 @@ fun PianoWorkspaceScreen(
                     }
 
                     Column {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val ct = state.effects.fineTuneCents
+                            Text("Fine Tuning: ${if (ct > 0) "+" else ""}$ct cents", style = MaterialTheme.typography.bodySmall)
+                            TextButton(onClick = { viewModel.setFineTuneCents(0) }) { Text("0 ct") }
+                        }
+                        Slider(
+                            value = (state.effects.fineTuneCents + 50) / 100f,
+                            onValueChange = { v -> viewModel.setFineTuneCents(((v * 100f) - 50f).toInt()) }
+                        )
+                    }
+
+                    Column {
                         Text("Key Sensitivity: ${(state.settings.keySensitivity * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
                         Slider(
                             value = state.settings.keySensitivity,
                             onValueChange = { v -> viewModel.updateSettings { it.copy(keySensitivity = v) } },
                             valueRange = 0.5f..1.5f
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Mono Output Mode")
+                        Switch(
+                            checked = state.effects.monoOutput,
+                            onCheckedChange = { viewModel.toggleMonoOutput() }
                         )
                     }
 

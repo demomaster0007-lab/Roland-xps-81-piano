@@ -22,6 +22,7 @@ import com.example.audio.HandMode
 import com.example.audio.InterfaceMode
 import com.example.audio.KeyboardShortcutAction
 import com.example.audio.KeyboardZone
+import com.example.audio.LibrarySection
 import com.example.audio.MidiEngine
 import com.example.audio.MidiEventRecord
 import com.example.audio.MusicTheory
@@ -39,6 +40,7 @@ import com.example.audio.SongCatalog
 import com.example.audio.SongItem
 import com.example.audio.SongNote
 import com.example.audio.SongSection
+import com.example.audio.SoundPackManager
 import com.example.audio.SynthAudioEngine
 import com.example.audio.SynthCatalog
 import com.example.audio.SynthDesignConfig
@@ -48,6 +50,7 @@ import com.example.audio.TrackMixerState
 import com.example.audio.VelocityCurve
 import com.example.data.AiComposerRepository
 import com.example.data.AiCompositionResult
+import com.example.data.CustomCollectionEntity
 import com.example.data.CustomSongEntity
 import com.example.data.MidiMappingEntity
 import com.example.data.PadPresetEntity
@@ -246,11 +249,19 @@ data class SynthUiState(
     // Dedicated Workspaces & Drum Kits
     val activeDrumKitId: String = "kit_studio",
     val drumVelocity: Float = 0.88f,
-    val pianoSimpleMode: Boolean = true
+    val pianoSimpleMode: Boolean = true,
+    // Floating Instrument Switcher & Pack Management
+    val instrumentDropdownOpen: Boolean = false,
+    val librarySection: LibrarySection = LibrarySection.ALL,
+    val downloadingPackId: String? = null,
+    val downloadProgress: Float = 0f,
+    val packStorageBytes: Long = 0L,
+    val availableStorageBytes: Long = 0L
 )
 
 class SynthViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = SynthRepository(application)
+    private val packManager = SoundPackManager(application)
     private val aiRepository = AiComposerRepository()
     private val initialSettings = repository.loadSettings()
 
@@ -309,6 +320,9 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
     val studioConfigs: StateFlow<List<StudioConfigEntity>> = repository.studioConfigs
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val customCollections: StateFlow<List<CustomCollectionEntity>> = repository.customCollections
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     private val _aiState = MutableStateFlow<AiComposerUiState>(AiComposerUiState.Idle)
     val aiState: StateFlow<AiComposerUiState> = _aiState.asStateFlow()
 
@@ -350,14 +364,46 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
         midiEngine.midiChannelFilter = initialSettings.midiRxChannel
         midiEngine.midiOutputChannel = initialSettings.midiTxChannel
         syncStudioTrackGains(_uiState.value.studioTracks)
+        restoreLastToneAndPacks()
         refreshStorageStats()
         refreshAudioOutputRoute()
         viewModelScope.launch {
             delay(350)
             repository.seedDefaultFavoritesIfEmpty(favoriteToneIds.value)
+            syncDiskInstalledPacks()
             _uiState.update { it.copy(lastAutosaveMs = repository.getLastBackupTimestamp()) }
             recoverPendingRecordingIfAny()
         }
+    }
+
+    private fun restoreLastToneAndPacks() {
+        val installedOnDisk = packManager.listInstalledPackIdsOnDisk()
+        installedOnDisk.forEach { packId ->
+            val wavs = packManager.loadPackWavetables(packId)
+            audioEngine.installPackWavetables(wavs)
+        }
+        val savedToneId = repository.getLastSelectedToneId() ?: return
+        val tone = SynthCatalog.findById(savedToneId)
+        val packOk = tone.packId == null ||
+            SynthCatalog.findPackById(tone.packId)?.isCoreBundled == true ||
+            tone.packId in installedOnDisk
+        if (packOk) {
+            _uiState.update {
+                it.copy(
+                    primaryTone = tone,
+                    activeCategory = tone.category,
+                    presetName = tone.name
+                )
+            }
+        }
+    }
+
+    private suspend fun syncDiskInstalledPacks() {
+        val diskIds = packManager.listInstalledPackIdsOnDisk()
+        diskIds.forEach { packId ->
+            repository.markPackInstalled(packId)
+        }
+        refreshStorageStats()
     }
 
     override fun onCleared() {
@@ -373,7 +419,7 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun navigateTo(section: AppSection) {
-        _uiState.update { it.copy(currentSection = section) }
+        _uiState.update { it.copy(currentSection = section, instrumentDropdownOpen = false) }
     }
 
     fun openWorkspace(section: AppSection) {
@@ -396,6 +442,7 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
                     primaryTone = tone,
                     activeCategory = tone.category,
                     presetName = tone.name,
+                    instrumentDropdownOpen = false,
                     pianoSimpleMode = if (section == AppSection.KEYBOARD) true else it.pianoSimpleMode
                 )
             }
@@ -403,6 +450,7 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     currentSection = section,
+                    instrumentDropdownOpen = false,
                     pianoSimpleMode = if (section == AppSection.KEYBOARD) true else it.pianoSimpleMode
                 )
             }
@@ -480,24 +528,52 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(toastMessage = msg) }
     }
 
-    // --- TONES & PRESETS ---
-    fun selectCategory(cat: ToneCategory) {
-        val first = SynthCatalog.tones.firstOrNull { it.category == cat } ?: return
-        _uiState.update {
-            it.copy(activeCategory = cat, primaryTone = first, presetName = first.name)
-        }
-        viewModelScope.launch { repository.recordRecentTone(first.id) }
-        previewNote(60)
+    // --- TONES, INSTANT SWITCHING & COLLECTIONS ---
+    fun toggleInstrumentDropdown() {
+        _uiState.update { it.copy(instrumentDropdownOpen = !it.instrumentDropdownOpen) }
     }
 
-    fun selectPrimaryTone(tone: SynthTone, preview: Boolean = true) {
+    fun setInstrumentDropdownOpen(open: Boolean) {
+        _uiState.update { it.copy(instrumentDropdownOpen = open) }
+    }
+
+    fun selectLibrarySection(section: LibrarySection) {
+        _uiState.update { it.copy(librarySection = section) }
+    }
+
+    fun isToneInstalled(tone: SynthTone): Boolean {
+        val pId = tone.packId ?: return true
+        val pack = SynthCatalog.findPackById(pId) ?: return true
+        if (pack.isCoreBundled) return true
+        return pId in installedPackIds.value || packManager.isPackInstalledOnDisk(pId)
+    }
+
+    fun selectCategory(cat: ToneCategory) {
+        val first = SynthCatalog.tones.firstOrNull { it.category == cat && isToneInstalled(it) }
+            ?: SynthCatalog.tones.firstOrNull { it.category == cat }
+            ?: return
+        selectPrimaryTone(first, preview = true, autoCloseDropdown = false)
+    }
+
+    fun selectPrimaryTone(
+        tone: SynthTone,
+        preview: Boolean = true,
+        autoCloseDropdown: Boolean = true
+    ) {
+        if (!isToneInstalled(tone)) {
+            val packName = tone.packId?.let { SynthCatalog.findPackById(it)?.name } ?: "Expansion Pack"
+            postToast("Download '$packName' to play ${tone.name}")
+            return
+        }
         audioEngine.useCustomSample = false
+        repository.setLastSelectedToneId(tone.id)
         _uiState.update {
             it.copy(
                 primaryTone = tone,
                 activeCategory = tone.category,
                 presetName = tone.name,
-                customSampleName = null
+                customSampleName = null,
+                instrumentDropdownOpen = if (autoCloseDropdown) false else it.instrumentDropdownOpen
             )
         }
         viewModelScope.launch { repository.recordRecentTone(tone.id) }
@@ -505,6 +581,11 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectSecondaryTone(tone: SynthTone) {
+        if (!isToneInstalled(tone)) {
+            val packName = tone.packId?.let { SynthCatalog.findPackById(it)?.name } ?: "Expansion Pack"
+            postToast("Download '$packName' to use ${tone.name}")
+            return
+        }
         _uiState.update {
             it.copy(
                 secondaryTone = tone,
@@ -517,6 +598,34 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleFavorite(toneId: String) {
         val isFav = toneId in favoriteToneIds.value
         viewModelScope.launch { repository.toggleFavorite(toneId, isFav) }
+    }
+
+    fun createCustomCollection(name: String, initialToneIds: List<String> = emptyList()) {
+        val tones = if (initialToneIds.isNotEmpty()) initialToneIds else listOf(_uiState.value.primaryTone.id)
+        viewModelScope.launch {
+            repository.createCustomCollection(name, tones)
+            postToast("Created collection \"$name\"")
+        }
+    }
+
+    fun toggleToneInCollection(collectionId: Long, toneId: String) {
+        val col = customCollections.value.firstOrNull { it.id == collectionId } ?: return
+        val current = col.toneIdsCsv.split(",").filter { it.isNotBlank() }.toMutableList()
+        val added = if (toneId in current) {
+            current.remove(toneId)
+            false
+        } else {
+            current.add(toneId)
+            true
+        }
+        viewModelScope.launch {
+            repository.updateCollectionTones(collectionId, current)
+            postToast(if (added) "Added to ${col.name}" else "Removed from ${col.name}")
+        }
+    }
+
+    fun deleteCustomCollection(collectionId: Long) {
+        viewModelScope.launch { repository.deleteCustomCollection(collectionId) }
     }
 
     fun previewNote(midi: Int) {
@@ -791,6 +900,17 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
         val updated = transform(_uiState.value.effects)
         audioEngine.updateEffects(updated)
         _uiState.update { it.copy(effects = updated) }
+    }
+
+    fun setFineTuneCents(cents: Int) {
+        val clamped = cents.coerceIn(-50, 50)
+        updateEffects { it.copy(fineTuneCents = clamped) }
+    }
+
+    fun toggleMonoOutput() {
+        val nextMono = !_uiState.value.effects.monoOutput
+        updateEffects { it.copy(monoOutput = nextMono) }
+        postToast(if (nextMono) "Output Mode: Mono" else "Output Mode: Stereo")
     }
 
     fun applyFxPreset(name: String) {
@@ -2631,10 +2751,70 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun togglePackInstalled(packId: String) {
-        val installed = packId in installedPackIds.value
+        val pack = SynthCatalog.findPackById(packId)
+        if (pack?.isCoreBundled == true) {
+            postToast("${pack.name} is core bundled")
+            return
+        }
+        val installed = packId in installedPackIds.value || packManager.isPackInstalledOnDisk(packId)
+        if (installed) {
+            deleteSoundPack(packId)
+        } else {
+            downloadSoundPack(packId)
+        }
+    }
+
+    fun downloadSoundPack(packId: String) {
+        val pack = SynthCatalog.findPackById(packId) ?: return
+        if (_uiState.value.downloadingPackId != null) {
+            postToast("Another pack download is in progress")
+            return
+        }
+        val packTones = SynthCatalog.tones.filter { it.packId == packId }
         viewModelScope.launch {
-            repository.togglePackInstalled(packId, installed)
-            postToast(if (installed) "Removed offline pack flag" else "Pack enabled for offline use")
+            _uiState.update { it.copy(downloadingPackId = packId, downloadProgress = 0.05f) }
+            val ok = packManager.downloadAndInstallPack(pack, packTones) { progress ->
+                _uiState.update { it.copy(downloadProgress = progress) }
+            }
+            if (ok) {
+                val wavs = withContext(Dispatchers.IO) { packManager.loadPackWavetables(packId) }
+                audioEngine.installPackWavetables(wavs)
+                repository.markPackInstalled(packId)
+                refreshStorageStats()
+                _uiState.update { it.copy(downloadingPackId = null, downloadProgress = 0f) }
+                postToast("Installed ${pack.name} (${packTones.size} instruments)")
+            } else {
+                _uiState.update { it.copy(downloadingPackId = null, downloadProgress = 0f) }
+                postToast("Download failed — check available storage")
+            }
+        }
+    }
+
+    fun deleteSoundPack(packId: String) {
+        val pack = SynthCatalog.findPackById(packId) ?: return
+        if (pack.isCoreBundled) {
+            postToast("Core sound bank cannot be deleted")
+            return
+        }
+        viewModelScope.launch {
+            val packTones = SynthCatalog.tones.filter { it.packId == packId }
+            val packToneIds = packTones.map { it.id }
+            withContext(Dispatchers.IO) { packManager.deletePackFiles(packId) }
+            audioEngine.removePackWavetables(packToneIds)
+            repository.markPackRemoved(packId)
+            val fallbackTone = SynthCatalog.findById("pno_grand")
+            if (_uiState.value.primaryTone.id in packToneIds) {
+                repository.setLastSelectedToneId(fallbackTone.id)
+                _uiState.update {
+                    it.copy(
+                        primaryTone = fallbackTone,
+                        activeCategory = fallbackTone.category,
+                        presetName = fallbackTone.name
+                    )
+                }
+            }
+            refreshStorageStats()
+            postToast("Deleted ${pack.name} pack")
         }
     }
 
@@ -2903,6 +3083,15 @@ class SynthViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshStorageStats() {
         val (recB, sampB) = repository.getStorageStats()
-        _uiState.update { it.copy(recordingsBytes = recB, samplesBytes = sampB) }
+        val packB = packManager.getInstalledPacksTotalBytes()
+        val availB = packManager.getAvailableDeviceBytes()
+        _uiState.update {
+            it.copy(
+                recordingsBytes = recB,
+                samplesBytes = sampB,
+                packStorageBytes = packB,
+                availableStorageBytes = availB
+            )
+        }
     }
 }

@@ -56,3 +56,12 @@ val ObsidianAccent = Color(0xFFE03E4E)
 val VintageAmberPrimary = Color(0xFFD9821E)
 val VintageAmberChassis = Color(0xFF241A12)
 val VintageAmberDeep = Color(0xFF140E09)
+
+// Professional Dark + Gold Instrument Selector Tokens
+val GoldAccent = Color(0xFFD4AF37)
+val GoldBright = Color(0xFFFFD166)
+val GoldDeep = Color(0xFF423210)
+val DropdownSurfaceDark = Color(0xFF120F10)
+val DropdownCardDark = Color(0xFF1C1718)
+val DropdownRowSelected = Color(0xFF292012)
+

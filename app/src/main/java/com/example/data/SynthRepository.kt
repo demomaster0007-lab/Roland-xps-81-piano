@@ -76,6 +76,7 @@ class SynthRepository(private val context: Context) {
     val recentSongs: Flow<List<String>> = dao.observeRecentSongs()
     val customSongs: Flow<List<CustomSongEntity>> = dao.observeCustomSongs()
     val studioConfigs: Flow<List<StudioConfigEntity>> = dao.observeStudioConfigs()
+    val customCollections: Flow<List<CustomCollectionEntity>> = dao.observeCustomCollections()
 
     val recordingsDir: File by lazy {
         File(context.filesDir, "recordings").apply { mkdirs() }
@@ -199,6 +200,27 @@ class SynthRepository(private val context: Context) {
     suspend fun togglePackInstalled(packId: String, currentlyInstalled: Boolean) {
         if (currentlyInstalled) dao.markPackRemoved(packId)
         else dao.markPackInstalled(DownloadedPackEntity(packId))
+    }
+
+    suspend fun markPackInstalled(packId: String) = dao.markPackInstalled(DownloadedPackEntity(packId))
+    suspend fun markPackRemoved(packId: String) = dao.markPackRemoved(packId)
+
+    // Custom Instrument Collections
+    suspend fun createCustomCollection(name: String, toneIds: List<String>): Long {
+        val clean = name.trim().ifBlank { "My Collection" }
+        val csv = toneIds.distinct().joinToString(",")
+        return dao.insertCustomCollection(CustomCollectionEntity(name = clean, toneIdsCsv = csv))
+    }
+
+    suspend fun updateCollectionTones(id: Long, toneIds: List<String>) {
+        dao.updateCollectionTones(id, toneIds.distinct().joinToString(","))
+    }
+
+    suspend fun deleteCustomCollection(id: Long) = dao.deleteCustomCollection(id)
+
+    fun getLastSelectedToneId(): String? = prefs.getString("last_tone_id", null)
+    fun setLastSelectedToneId(toneId: String) {
+        prefs.edit().putString("last_tone_id", toneId).apply()
     }
 
     // Songs & Studio Configs
@@ -496,6 +518,8 @@ class SynthRepository(private val context: Context) {
         put("transientPunch", fx.transientPunch.toDouble())
         put("noiseGate", fx.noiseGate.toDouble())
         put("limiterOn", fx.limiterOn)
+        put("monoOutput", fx.monoOutput)
+        put("fineTuneCents", fx.fineTuneCents)
     }.toString()
 
     fun decodeEffects(json: String): EffectsConfig = try {
@@ -535,7 +559,9 @@ class SynthRepository(private val context: Context) {
             exciter = o.optDouble("exciter", 0.0).toFloat(),
             transientPunch = o.optDouble("transientPunch", 0.0).toFloat(),
             noiseGate = o.optDouble("noiseGate", 0.0).toFloat(),
-            limiterOn = o.optBoolean("limiterOn", true)
+            limiterOn = o.optBoolean("limiterOn", true),
+            monoOutput = o.optBoolean("monoOutput", false),
+            fineTuneCents = o.optInt("fineTuneCents", 0).coerceIn(-50, 50)
         )
     } catch (_: Exception) {
         EffectsConfig()
